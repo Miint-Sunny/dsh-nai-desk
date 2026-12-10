@@ -27,44 +27,36 @@ The plugin does not perform image generation or website form operations and incl
 
 ## Installation
 
-The package name is `@miint-sunny/dsh-nai-desk`. Install it from a GitHub release tag or a local `.tgz` file; it is not published to npm.
+### Install from the Plugins page
 
-### Install from a GitHub release tag
+1. Open the version you want in [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) and copy the link to the plugin asset, such as `miint-sunny-dsh-nai-desk-0.2.2.tgz`.
+2. In DSH, open **Plugins → Add plugin**. Paste the link in **Package name or address**, then click **Install**. You can also download the asset and enter its absolute path, for example `/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz`.
+3. When installation finishes, click **Enable now** or turn on the plugin in the list. Check the component status on the Plugins page. The package includes the compiled files.
 
-Fully quit the desktop app and TUI first (⌘Q on macOS), then run:
+### Install from the command line
 
-```sh
-dsh plugin --profile desktop add github:Miint-Sunny/dsh-nai-desk#v0.2.2
-```
-
-Release tags include compiled output, and installation does not run this plugin's build.
-
-### Install from a local .tgz file
-
-Get a `.tgz` file from the person sharing the plugin. Open **Plugins → Add plugin** in DSH, enter its absolute path, for example `/path/to/miint-sunny-dsh-nai-desk-0.2.2.tgz`, and install it. A relative path or `~` is not an absolute path. You can also use the DSH App's bundled command. Quit the host using the target profile first, then replace the example with the actual archive path:
+Open DSH Desktop once to initialize `desktop`, then fully quit the App. Use the App-bundled `dsh` with the asset URL or its absolute local path.
 
 ```sh
-dsh plugin --profile desktop add /path/to/miint-sunny-dsh-nai-desk-0.2.2.tgz
+dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.2.2/miint-sunny-dsh-nai-desk-0.2.2.tgz"
+dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz"
 ```
 
-The plugin installs independently and includes its built runtime files. Start the corresponding DSH profile after installation and check component status on the Plugins page.
+Reopen the App and check the installation on the Plugins page.
 
-### Upgrading from an older version
+### Update
 
-Back up the target profile first, and work within one full shutdown of the host. What to do depends on what is installed.
+Uninstall the current version on the Plugins page, then use **Add plugin** with the `.tgz` asset URL from the new release.
 
-GitHub releases up to and including `v0.2.1` are installed under the old name `dsh-nai5-prompting`. Uninstall the old package before installing the new one, and do not keep both names. With both packages in the profile, the `nai-desk` entry and the 「NAI5 提示词」 preset each appear twice in the composed configuration.
+### Uninstall
 
-```sh
-dsh plugin --profile desktop remove dsh-nai5-prompting
-dsh plugin --profile desktop add github:Miint-Sunny/dsh-nai-desk#v0.2.2
-```
+Open the plugin details on the Plugins page and select **Uninstall**. You can also fully quit the App and run `dsh plugin --profile desktop remove @miint-sunny/dsh-nai-desk`. Back up any drafts you want to keep before uninstalling.
 
-If `@miint-sunny/dsh-nai-desk` 0.2.0 is installed (a local `.tgz`; it is not the same package as GitHub's `v0.2.0`), do not uninstall it first: add the 0.2.2 archive and it replaces the old version.
+See the [installation guide](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/installation.en.md) for details.
 
-```sh
-dsh plugin --profile desktop add /path/to/miint-sunny-dsh-nai-desk-0.2.2.tgz
-```
+## Upgrading from an older version
+
+Back up the target profile before upgrading. GitHub v0.2.1 and earlier used the package name `dsh-nai5-prompting`. Uninstall that package on the Plugins page before following the Installation steps. If both packages are installed, the `nai-desk` entry and the NAI5 prompt preset each appear twice.
 
 If your profile's `cordis.patch.yml` contains a copy of one of the rows below and its `name` still uses the old package name, change it to the new name; keep the row IDs and configuration values. A name that starts with `@` needs quotes in YAML.
 
@@ -77,7 +69,7 @@ If your profile's `cordis.patch.yml` contains a copy of one of the rows below an
 
 The `isolation`, `skill-filesystem` and `nai-desk-tools` rows sit inside `preset-nai5-prompting`. A profile override of the entire `preset-nai5-prompting` row takes precedence over the bundled row. Compare custom overrides with [cordis.patch.yml](cordis.patch.yml) when upgrading, including module names, draft tools and environment instructions; upstream configuration is not automatically merged into them.
 
-### Stable identifiers
+## Stable identifiers
 
 | Identifier | Value | Purpose |
 |---|---|---|
@@ -89,15 +81,6 @@ The `isolation`, `skill-filesystem` and `nai-desk-tools` rows sit inside `preset
 
 Row IDs, API paths, service identifiers and stored draft formats stay unchanged; see the [architecture notes (Chinese)](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/architecture.md).
 
-## Updating and uninstalling
-
-To update, get the new `.tgz` and add it again with the command under Installation; the same-name old version is replaced. For a GitHub release tag, run the command again with the new tag. Local `.tgz` installations have no update button on the Plugins page; you can also uninstall the old package on the Plugins page and install the new archive by its absolute path.
-
-Use **Uninstall** on the Plugins page to remove the package. Disabling a component stops that component; it does not uninstall the package. Uninstalling does not manage your saved private drafts. Back up important content first. For command-line removal, quit the corresponding host before running:
-
-```sh
-dsh plugin --profile desktop remove @miint-sunny/dsh-nai-desk
-```
 
 ## Usage
 
