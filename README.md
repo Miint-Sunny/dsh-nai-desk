@@ -27,44 +27,36 @@ NAI Desk 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 ## 安装
 
-包名为 `@miint-sunny/dsh-nai-desk`，通过 GitHub 版本标签或本地 `.tgz` 文件安装；没有发布到 npm。
+### 在插件页安装
 
-### 从 GitHub 版本标签安装
+1. 在 [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) 打开目标版本，复制 `miint-sunny-dsh-nai-desk-0.2.2.tgz` 这类插件附件的链接。
+2. 在 DSH 打开「插件 → 添加插件」，把链接粘贴到「包名或地址」，点「安装」。也可以先下载附件，再填入本机文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz`。
+3. 安装成功后点「立即启用」，或在插件列表打开对应开关。在「插件」页核对组件状态。安装包已包含编译产物。
 
-先完全退出桌面端及 TUI；macOS 使用 **⌘Q**。然后执行：
+### 用命令行安装
 
-```sh
-dsh plugin --profile desktop add github:Miint-Sunny/dsh-nai-desk#v0.2.2
-```
-
-版本标签已包含编译产物，安装过程不执行本插件的构建脚本。
-
-### 从本地 .tgz 安装
-
-从提供插件的人取得 `.tgz` 文件。在 DSH「插件」页选择「添加插件」，填入文件的绝对路径，例如 `/path/to/miint-sunny-dsh-nai-desk-0.2.2.tgz`，完成安装。相对路径和 `~` 不能代替绝对路径。也可使用 DSH App 自带的命令行；先退出使用目标 profile 的宿主，再执行（将示例路径替换为实际文件）：
+先打开过 DSH 桌面端以初始化 `desktop`，然后完全退出 App。用 App 自带的 `dsh` 执行下列命令，选择附件网址或本机绝对路径。
 
 ```sh
-dsh plugin --profile desktop add /path/to/miint-sunny-dsh-nai-desk-0.2.2.tgz
+dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.2.2/miint-sunny-dsh-nai-desk-0.2.2.tgz"
+dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz"
 ```
 
-本插件可独立安装，归档包含已构建的运行文件。安装完成后启动对应的 DSH profile，在插件页核对组件状态。
+安装后重新打开 App，在「插件」页核对状态。
 
-### 从旧版本升级
+### 更新
 
-升级前先备份目标 profile，并在同一次完全退出宿主的窗口里操作。已安装的版本不同，做法也不同。
+在「插件」页卸载已安装的版本，再通过「添加插件」粘贴新版 Release 的 `.tgz` 附件网址。
 
-已安装 GitHub 发布的 `v0.2.1` 或更早版本时，包名是旧名 `dsh-nai5-prompting`。先卸载旧包，再安装新版；不要同时保留两个名称。两个包同时留在 profile 里，会让 `nai-desk` 入口和「NAI5 提示词」预设在组合配置里各出现两次。
+### 卸载
 
-```sh
-dsh plugin --profile desktop remove dsh-nai5-prompting
-dsh plugin --profile desktop add github:Miint-Sunny/dsh-nai-desk#v0.2.2
-```
+在「插件」页打开插件详情，点「卸载」。也可以完全退出 App 后运行 `dsh plugin --profile desktop remove @miint-sunny/dsh-nai-desk`。卸载前请备份需要保留的稿纸。
 
-已安装 `@miint-sunny/dsh-nai-desk` 0.2.0（本地 `.tgz`，与 GitHub 的 `v0.2.0` 不是同一个包）时，不需要先卸载：直接添加 0.2.2 的归档，会替换旧版。
+详见[安装指南](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/installation.md)。
 
-```sh
-dsh plugin --profile desktop add /path/to/miint-sunny-dsh-nai-desk-0.2.2.tgz
-```
+## 从旧版本升级
+
+升级前先备份目标 profile。GitHub v0.2.1 或更早版本使用旧包名 `dsh-nai5-prompting`。请先在插件页卸载旧包，再按「安装」一节添加新版。两个包同时留在 profile 里，会让 `nai-desk` 入口和「NAI5 提示词」预设各出现两次。
 
 profile 的 `cordis.patch.yml` 里如果复制过下列行，而且 `name` 写的是旧包名，要改成新包名；行 ID 和配置值不动。包名以 `@` 开头，YAML 里要加引号。
 
@@ -77,7 +69,7 @@ profile 的 `cordis.patch.yml` 里如果复制过下列行，而且 `name` 写�
 
 `isolation`、`skill-filesystem` 和 `nai-desk-tools` 三行在 `preset-nai5-prompting` 里面。如果 profile 覆盖了整个 `preset-nai5-prompting` 配置行，宿主会优先采用该覆盖；升级时需对照[默认配置](cordis.patch.yml) 合并模块名、稿纸工具和环境说明，不能假定上游配置会自动合入自定义行。
 
-### 标识符兼容
+## 标识符兼容
 
 | 标识 | 值 | 用途 |
 |---|---|---|
@@ -89,15 +81,7 @@ profile 的 `cordis.patch.yml` 里如果复制过下列行，而且 `name` 写�
 
 配置行 ID、接口路径、服务标识与稿纸存储格式保持不变，详见[架构说明](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/architecture.md)。
 
-## 更新与卸载
 
-更新：取得新版本的 `.tgz` 后，用「安装」一节的命令再添加一次，同名旧版会被替换；GitHub 版本标签则把命令里的标签换成新版本再执行。本地 `.tgz` 安装在插件页没有更新按钮；也可以先在插件页卸载旧包，再以新文件的绝对路径重新安装。
-
-卸载使用插件页的「卸载」。停用组件只停止该组件，不等同于卸载整个包。卸载插件不会替你整理已保存的私人稿纸；重要内容请先自行备份。命令行卸载前先退出对应宿主：
-
-```sh
-dsh plugin --profile desktop remove @miint-sunny/dsh-nai-desk
-```
 
 ## 使用
 
