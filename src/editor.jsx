@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { memo, useEffect, useMemo, useRef } from 'react'
 import { revealText, tokenRanges } from './mask.js'
 
 const placeholders = {
@@ -24,11 +24,11 @@ function painted(value, ranges) {
  * IME; a layer behind paints them, deletion removes a whole placeholder, and
  * copy or cut puts the original words on the clipboard.
  */
-export function PromptEditor({ client, field, value, label, secrets, readOnly = false, onCaret }) {
+export const PromptEditor = memo(function PromptEditor({ client, field, value, label, historySecrets, readOnly = false, onCaret }) {
   const area = useRef(null)
   const layer = useRef(null)
   const composing = useRef(false)
-  const ranges = tokenRanges(value)
+  const ranges = useMemo(() => tokenRanges(value), [value])
   const report = () => {
     const el = area.current
     if (el && document.activeElement === el) onCaret?.({ field, start: el.selectionStart, end: el.selectionEnd })
@@ -65,6 +65,8 @@ export function PromptEditor({ client, field, value, label, secrets, readOnly = 
     const picked = el.value.slice(start, end)
     if (!tokenRanges(picked).length) return
     event.preventDefault()
+    // Live snapshots clone the secrets map on every edit. Only a historical copy needs a fixed version.
+    const secrets = readOnly ? historySecrets : client.getSnapshot().draft?.secrets
     event.clipboardData.setData('text/plain', revealText(picked, secrets))
     if (cut && !readOnly) {
       client.edit(field, el.value.slice(0, start) + el.value.slice(end))
@@ -83,13 +85,10 @@ export function PromptEditor({ client, field, value, label, secrets, readOnly = 
       onSelect={keepOutOfPlaceholders} onFocus={report} onKeyDown={onKeyDown}
       onScroll={event => { if (layer.current) layer.current.scrollTop = event.currentTarget.scrollTop }}
       onCopy={event => transfer(event, false)} onCut={event => transfer(event, true)}
-      onBlur={event => {
-        if (!composing.current) client.flush().catch(() => {})
-        if (!event.currentTarget.closest('.nd-card')?.contains(event.relatedTarget)) onCaret?.(null)
-      }}
+      onBlur={() => { if (!composing.current) client.flush().catch(() => {}) }}
     />
   </div>
-}
+})
 
 /** What the caret touches in this field: a selection that can be masked, or a placeholder that can be revealed. */
 export function caretTarget(caret, field, value) {
