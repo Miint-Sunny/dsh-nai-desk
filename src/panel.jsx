@@ -78,16 +78,16 @@ function MaskHint({ target, field, client, busy, onDone }) {
   const getSecret = () => target.kind === 'token' ? client.getSnapshot().draft?.secrets?.[target.token] : undefined
   const secret = useSyncExternalStore(client.subscribe, getSecret, getSecret)
   const keepFocus = event => event.preventDefault()
-  const run = (event, operation) => {
+  const run = (event, operation, basis) => {
     const button = event.detail === 0 ? event.currentTarget : null
-    client.command(operation).then(() => onDone(button)).catch(() => {})
+    client.command(operation, basis).then(() => onDone(button)).catch(() => {})
   }
   if (target.kind === 'selection') {
     const mask = event => {
       const draft = client.getSnapshot().draft
       const value = fieldValue(draft, field)
       const token = nextToken(draft)
-      run(event, { type: 'mask_span', field, text: value.slice(0, target.start) + token + value.slice(target.end), token, secret: target.text })
+      run(event, { type: 'mask_span', field, text: value.slice(0, target.start) + token + value.slice(target.end), token, secret: target.text }, { field, value })
     }
     return <div className="nd-hint">
       <span className="nd-hint-text">{target.blocked ? '所选内容已包含屏蔽部分' : `已选 ${target.text.length} 个字符`}</span>
@@ -213,8 +213,13 @@ function Conflict({ conflict, client }) {
   </section>
 }
 
-/** History steps for the header: refreshed after each revision, bodies fetched only for the step on screen and its neighbours. */
-function useHistory(client, revision, visible) {
+/**
+ * History steps for the header: refreshed after each revision, bodies fetched only for the step on screen and its neighbours.
+ * `onUnreadable` gets the revision of a body that could not be fetched; asking for it again retries.
+ */
+function useHistory(client, revision, visible, onUnreadable) {
+  const report = useRef(onUnreadable)
+  report.current = onUnreadable
   const [steps, setSteps] = useState([])
   const versions = useRef(new Map())
   const [, changed] = useReducer(count => count + 1, 0)
@@ -227,7 +232,7 @@ function useHistory(client, revision, visible) {
   const load = useCallback(stepRevision => {
     if (stepRevision === undefined || versions.current.has(stepRevision)) return
     versions.current.set(stepRevision, null)
-    client.version(stepRevision).then(value => { versions.current.set(stepRevision, value); changed() }, () => { versions.current.delete(stepRevision); changed() })
+    client.version(stepRevision).then(value => { versions.current.set(stepRevision, value); changed() }, () => { versions.current.delete(stepRevision); report.current(stepRevision) })
   }, [client])
   return { steps, load, version: stepRevision => versions.current.get(stepRevision) }
 }
@@ -251,7 +256,9 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   const [viewing, setViewing] = useState(null)
   const onScreen = useRef({ revision: null, draft: null })
   const undoRef = useRef(null)
-  const history = useHistory(client, state.draft?.revision, visible)
+  const previousRef = useRef(null)
+  // Without this, a version that cannot be read leaves the panel waiting for it.
+  const history = useHistory(client, state.draft?.revision, visible, unreadable => setViewing(current => current === unreadable ? onScreen.current.revision : current))
   const removeCharacter = useCallback(async (id, index) => {
     const character = client.getSnapshot().draft.characters[index]
     if (character?.id !== id) return
@@ -263,6 +270,12 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
     return acquireClient(sessionId)
   }, [preset, visible, acquireClient, sessionId])
   useEffect(() => { try { localStorage.setItem(`dsh.nai-desk.ui.v1.${sessionId}`, JSON.stringify(ui)) } catch {} }, [sessionId, ui])
+  // Leaving a version removes the history bar with its focused button; the version buttons take the focus.
+  const wasViewing = useRef(false)
+  useEffect(() => {
+    if (wasViewing.current && viewing === null && document.activeElement === document.body) previousRef.current?.focus()
+    wasViewing.current = viewing !== null
+  }, [viewing])
   // The deleted card took its menu with it; Undo, in the same place, takes the focus.
   useEffect(() => { if (removed) undoRef.current?.focus() }, [removed])
 
@@ -313,7 +326,7 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
     <header className="nd-header">
       <span className="nd-status" data-tone={tone || undefined} role="status">{saveLabel}</span>
       {liveIndex > 0 && <div className="nd-steps" role="group" aria-label="版本历史">
-        <ToolButton label="上一个版本" disabled={viewIndex <= 0} onClick={() => go(viewIndex - 1)}><Icon kind="back" /></ToolButton>
+        <ToolButton ref={previousRef} label="上一个版本" disabled={viewIndex <= 0} onClick={() => go(viewIndex - 1)}><Icon kind="back" /></ToolButton>
         <span className="nd-step-count" title={step ? describe(step) : '当前版本'}>{shownIndex + 1} / {liveIndex + 1}</span>
         <ToolButton label="下一个版本" disabled={viewing === null} onClick={() => go(viewIndex + 1)}><Icon kind="forward" /></ToolButton>
       </div>}
@@ -339,7 +352,7 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
         <div className="nd-notice-region" role="status">
           {!reading && removed && <div className="nd-notice"><span>{removed.character.name ? `已删除「${removed.character.name}」` : `已删除角色 ${removed.index + 1}`}</span><Button ref={undoRef} disabled={busy} onClick={restoreCharacter}>撤销</Button></div>}
         </div>
-        {!reading && <button type="button" className="nd-creator" disabled={busy || atLimit} onClick={() => client.command({ type: 'add_character', character: {} }).catch(() => {})}>
+        {!reading && <button type="button" className="nd-creator" aria-disabled={busy || atLimit || undefined} onClick={() => { if (!busy && !atLimit) client.command({ type: 'add_character', character: {} }).catch(() => {}) }}>
           {atLimit ? '已达到 22 个角色的上限' : <><Icon kind="plus" />添加角色</>}
         </button>}
       </section>

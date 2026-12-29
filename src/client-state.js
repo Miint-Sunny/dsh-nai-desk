@@ -24,7 +24,11 @@ function checkedSnapshot(value, sessionId) {
     if (!c || typeof c.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(c.id) || ids.has(c.id) || typeof c.prompt !== 'string' || typeof c.uc !== 'string' || typeof c.name !== 'string' || typeof c.enabled !== 'boolean') throw new Error('收到的角色数据格式无效。请保留未保存的内容后重试。')
     ids.add(c.id)
   }
-  return structuredClone(value)
+  // A textarea reports \r\n and \r as \n; without this, selections in the editor are offset from the text here.
+  const lines = text => text.replace(/\r\n?/g, '\n')
+  const snapshot = structuredClone(value)
+  for (const owner of [snapshot, ...snapshot.characters]) for (const key of ['main', 'prompt', 'uc']) if (owner[key] !== undefined) owner[key] = lines(owner[key])
+  return snapshot
 }
 
 const sleep = (ms, signal) => new Promise(resolve => {
@@ -210,7 +214,12 @@ export class DeskClient {
     await this.flush()
   }
 
-  async command(operation) {
+  /**
+   * Run one operation after the pending edits are saved.
+   * @param operation - the change to send.
+   * @param basis - field and text the operation was built from; it is refused when saving brought in a newer text.
+   */
+  async command(operation, basis) {
     if (this.#commanding) throw new Error('角色操作尚未完成，请稍候。')
     this.#commanding = true
     this.#publish()
@@ -218,6 +227,7 @@ export class DeskClient {
       await this.flush()
       if (this.#closed) throw new Error('编辑器已关闭，请重新打开稿纸。')
       if (this.#conflicts.size || this.#pending.size) throw new Error('请等待保存完成或先处理冲突，再调整角色。')
+      if (basis && fieldValue(this.#server, basis.field) !== basis.value) throw new Error('这一栏的内容已更新，请重新选择要屏蔽的文字。')
       this.#saving = true
       this.#error = null
       this.#publish()

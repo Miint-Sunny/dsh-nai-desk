@@ -9,15 +9,20 @@ export const Button = forwardRef(function Button({ variant = 'ghost', size = 'sm
   return <button ref={ref} type="button" className={`nd-button nd-button-${variant} nd-button-${size} ${className}`} {...props}>{children}</button>
 })
 
-/** 28px square icon action, matching the host panel header tools. */
-export function ToolButton({ label, title, children, className = '', ...props }) {
-  return <button type="button" className={`nd-tool ${className}`} aria-label={label} title={title ?? label} {...props}>{children}</button>
-}
+/**
+ * 28px square icon action, matching the host panel header tools. Unavailable
+ * buttons use aria-disabled: a native `disabled` drops the keyboard focus of
+ * the button that was just pressed.
+ */
+export const ToolButton = forwardRef(function ToolButton({ label, title, children, className = '', disabled = false, onClick, ...props }, ref) {
+  return <button ref={ref} type="button" className={`nd-tool ${className}`} aria-label={label} title={title ?? label} {...props}
+    aria-disabled={disabled || props['aria-disabled'] || undefined} onClick={disabled ? undefined : onClick}>{children}</button>
+})
 
-/** Two-state toggle, 36×20; the state lives in aria-checked only. Read-only stays focusable so its state can still be read. */
+/** Two-state toggle, 36×20; the state lives in aria-checked only. It stays focusable while disabled or read-only, so its state can still be read. */
 export function Switch({ checked, onChange, label, title, disabled = false, readOnly = false }) {
   return <button type="button" role="switch" className="nd-switch" aria-checked={checked} aria-label={label} title={title}
-    disabled={disabled} aria-disabled={readOnly || undefined} onClick={readOnly ? undefined : () => onChange(!checked)}><span className="nd-switch-thumb" /></button>
+    aria-disabled={disabled || readOnly || undefined} onClick={disabled || readOnly ? undefined : () => onChange(!checked)}><span className="nd-switch-thumb" /></button>
 }
 
 /**
@@ -25,7 +30,8 @@ export function Switch({ checked, onChange, label, title, disabled = false, read
  * the anchor (above when the scroll area has no room), ↑/↓/Home/End walk the
  * rows, Escape or Shift+Tab return to the anchor, Tab settles, and choosing a
  * row closes the menu before the action runs. Opening by keyboard focuses the
- * first row; opening by pointer leaves focus on the anchor.
+ * first row; opening by pointer leaves focus on the anchor. An action can move
+ * the anchor in the document, which drops its focus; the menu takes it back.
  */
 export function ActionMenu({ label, icon, items, disabled = false }) {
   const [open, setOpen] = useState(false)
@@ -48,7 +54,12 @@ export function ActionMenu({ label, icon, items, disabled = false }) {
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [open])
   useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+  const choose = item => {
+    close(true)
+    Promise.resolve(item.onSelect()).finally(() => requestAnimationFrame(() => { if (document.activeElement === document.body) anchor.current?.focus() }))
+  }
   const onAnchorKeyDown = event => {
+    if (disabled) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (open) rows()[event.key === 'ArrowDown' ? 0 : rows().length - 1]?.focus(); else show(true)
@@ -65,14 +76,14 @@ export function ActionMenu({ label, icon, items, disabled = false }) {
     }
   }
   return <div ref={root} className="nd-menu">
-    <button ref={anchor} type="button" className="nd-tool" aria-label={label} title={label} disabled={disabled}
+    <button ref={anchor} type="button" className="nd-tool" aria-label={label} title={label} aria-disabled={disabled || undefined}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
-      onClick={event => { if (open) close(false); else show(event.detail === 0) }} onKeyDown={onAnchorKeyDown}>{icon}</button>
+      onClick={event => { if (disabled) return; if (open) close(false); else show(event.detail === 0) }} onKeyDown={onAnchorKeyDown}>{icon}</button>
     {open && <div ref={list} id={id} role="menu" aria-label={label} className={`nd-menu-list${above ? ' nd-menu-above' : ''}`} onKeyDown={onListKeyDown}>
       {items.map(item => <React.Fragment key={item.id}>
         {item.separatorBefore && <div role="separator" className="nd-menu-separator" />}
         <button type="button" role="menuitem" tabIndex={-1} className={`nd-menu-item${item.danger ? ' nd-menu-danger' : ''}`} disabled={item.disabled}
-          onClick={() => { close(true); item.onSelect() }}>
+          onClick={() => choose(item)}>
           <span className="nd-menu-icon">{item.icon}</span><span className="nd-menu-label">{item.label}</span>
         </button>
       </React.Fragment>)}

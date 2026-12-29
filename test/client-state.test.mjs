@@ -188,3 +188,46 @@ test('text autosave does not disable structural controls before their click even
   await action
   assert.equal(client.getSnapshot().commandPending, false)
 })
+
+test('the draft has the line endings a textarea reports, so a masked selection hides the words that were selected', async t => {
+  const { store, client } = fixture(t)
+  const stored = 'one\r\ntwo\r\nthree\rkeep\r\nhidden'
+  await store.mutate('one', 0, { type: 'set_main', text: stored })
+  await client.start()
+  const { draft } = client.getSnapshot()
+  assert.equal(draft.main, 'one\ntwo\nthree\nkeep\nhidden')
+  client.edit('uc', 'other field')
+  await client.flush()
+  assert.equal((await store.read('one')).main, stored, 'reading and saving another field leaves the stored text alone')
+  // The editor reports offsets in the text it shows.
+  const start = draft.main.indexOf('hidden')
+  await client.command({ type: 'mask_span', field: 'main', text: `${draft.main.slice(0, start)}⟪屏蔽1⟫`, token: '⟪屏蔽1⟫', secret: draft.main.slice(start) }, { field: 'main', value: draft.main })
+  const saved = await store.read('one')
+  assert.equal(saved.main, 'one\ntwo\nthree\nkeep\n⟪屏蔽1⟫')
+  assert.deepEqual(saved.secrets, { '⟪屏蔽1⟫': 'hidden' })
+})
+
+test('masking a selection is refused when that field changed while earlier edits were being saved', async t => {
+  const gate = Promise.withResolvers(), saving = Promise.withResolvers()
+  let held = false
+  const { store, client } = fixture(t, 'one', request => async (data, signal) => {
+    if (data.action === 'mutate' && !held) { held = true; saving.resolve(); await gate.promise }
+    return request(data, signal)
+  })
+  await store.mutate('one', 0, { type: 'set_main', text: 'old secret' })
+  await client.start()
+  client.edit('uc', 'typed')
+  const flushing = client.flush()
+  await saving.promise
+  const { draft } = client.getSnapshot()
+  const masking = client.command({ type: 'mask_span', field: 'main', text: 'old ⟪屏蔽1⟫', token: '⟪屏蔽1⟫', secret: 'secret' }, { field: 'main', value: draft.main })
+  await store.mutate('one', 1, { type: 'set_main', text: 'written by the model' }, { source: 'model' })
+  gate.resolve()
+  await flushing
+  await assert.rejects(masking, /重新选择/)
+  const saved = await store.read('one')
+  assert.equal(saved.main, 'written by the model')
+  assert.equal(saved.uc, 'typed')
+  assert.equal(saved.secrets, undefined)
+  assert.match(client.getSnapshot().error, /重新选择/)
+})
