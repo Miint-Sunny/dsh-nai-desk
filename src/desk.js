@@ -252,9 +252,20 @@ export function describeChange(before, after) {
   return [...new Set(parts)]
 }
 
-function validHistory(value, id) {
-  if (!isObject(value) || value.sessionId !== id || !Array.isArray(value.steps)) return { sessionId: id, steps: [] }
-  return structuredClone(value)
+function appendStep(entry, step) {
+  const size = Buffer.byteLength(JSON.stringify(step))
+  // Adjacent steps in the JSON array are separated by a single comma.
+  entry.bytes += size + (entry.steps.length ? 1 : 0)
+  entry.steps.push(step)
+  entry.sizes.push(size)
+}
+
+function historyEntry(value, id) {
+  const entry = { steps: [], sizes: [], bytes: Buffer.byteLength(JSON.stringify({ sessionId: id, steps: [] })) }
+  if (isObject(value) && value.sessionId === id && Array.isArray(value.steps)) {
+    for (const step of structuredClone(value.steps)) appendStep(entry, step)
+  }
+  return entry
 }
 
 /**
@@ -296,7 +307,7 @@ export class DeskStore {
 
   #loadHistory(id) {
     if (!this.#history.has(id)) {
-      const loading = Promise.resolve().then(() => this.#persistence.readHistory?.(id)).then(value => validHistory(value, id))
+      const loading = Promise.resolve().then(() => this.#persistence.readHistory?.(id)).then(value => historyEntry(value, id))
       this.#history.set(id, loading)
       loading.catch(() => { if (this.#history.get(id) === loading) this.#history.delete(id) })
     }
@@ -325,18 +336,24 @@ export class DeskStore {
   async #record(id, before, after, source, restored) {
     if (!this.#persistence.writeHistory) return
     try {
-      const history = structuredClone(await this.#loadHistory(id))
-      const { steps } = history
+      const cached = await this.#loadHistory(id)
+      const entry = { steps: cached.steps.slice(), sizes: cached.sizes.slice(), bytes: cached.bytes }
+      const { steps, sizes } = entry
       const at = this.#now()
-      if (!steps.length && before.revision > 0) steps.push({ revision: before.revision, at: null, source: 'earlier', parts: [], state: contentOf(before) })
+      if (!steps.length && before.revision > 0) appendStep(entry, { revision: before.revision, at: null, source: 'earlier', parts: [], state: contentOf(before) })
       const parts = restored ? ['恢复较早版本'] : describeChange(before, after)
       const last = steps.at(-1)
       if (!restored && last?.source === source && !last.restored && last.at !== null && at - last.at < HISTORY.mergeMs[source]) {
-        Object.assign(last, { revision: after.revision, at, parts: [...new Set([...last.parts, ...parts])].slice(0, 12), state: contentOf(after) })
-      } else steps.push({ revision: after.revision, at, source, parts, ...(restored ? { restored: true } : {}), state: contentOf(after) })
-      while (steps.length > 1 && (steps.length > HISTORY.steps || Buffer.byteLength(JSON.stringify(history)) > HISTORY.bytes)) steps.shift()
-      await this.#persistence.writeHistory(id, history)
-      this.#history.set(id, Promise.resolve(history))
+        steps.pop()
+        entry.bytes -= sizes.pop() + (steps.length ? 1 : 0)
+        appendStep(entry, { ...last, revision: after.revision, at, parts: [...new Set([...last.parts, ...parts])].slice(0, 12), state: contentOf(after) })
+      } else appendStep(entry, { revision: after.revision, at, source, parts, ...(restored ? { restored: true } : {}), state: contentOf(after) })
+      while (steps.length > 1 && (steps.length > HISTORY.steps || entry.bytes > HISTORY.bytes)) {
+        steps.shift()
+        entry.bytes -= sizes.shift() + 1
+      }
+      await this.#persistence.writeHistory(id, { sessionId: id, steps })
+      this.#history.set(id, Promise.resolve(entry))
     } catch {
       this.#history.delete(id)
     }

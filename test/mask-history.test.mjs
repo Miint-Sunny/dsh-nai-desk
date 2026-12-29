@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DeskStore, HISTORY } from '../src/desk.js'
+import { historyDomain } from '../src/host.js'
 import { createDeskTools } from '../src/tools.js'
 
 function setup() {
@@ -122,4 +123,43 @@ test('the editor cannot use the internal replace operation and restore of an unk
   await assert.rejects(store.mutate('s', 0, { type: 'replace', state: { main: 'x', uc: '', characters: [] } }), { code: 'invalid_input' })
   await assert.rejects(store.mutate('s', 0, { type: 'restore', revision: 99 }), { code: 'not_found' })
   await assert.rejects(store.mutate('s', 0, { type: 'mask_span', field: 'main', text: 'no token', token: '⟪屏蔽1⟫', secret: 'x' }), { code: 'invalid_input' })
+})
+
+test('old history keeps exactly the same steps as full JSON sizing at the byte limit and after multiple evictions', async () => {
+  const { store, records, histories } = setup()
+  const at = 1_000_000
+  const expected = { sessionId: 's', steps: Array.from({ length: HISTORY.steps }, (_, i) => ({
+    revision: i + 1, at, source: 'user', parts: ['UC'], state: { main: '画'.repeat(23000), uc: '', characters: [] },
+  })) }
+  const { steps } = expected
+  const size = () => Buffer.byteLength(JSON.stringify(expected))
+  const exact = '😀\n"'
+  steps.at(-1).state.uc = exact
+  const padding = HISTORY.bytes - size()
+  steps[0].state.uc = 'x'.repeat(Math.floor(padding / 2))
+  steps[1].state.uc = 'x'.repeat(Math.ceil(padding / 2))
+  assert.equal(size(), HISTORY.bytes)
+  steps.at(-1).state.uc = ''
+  let revision = HISTORY.steps
+  records.set('s', { schemaVersion: 1, sessionId: 's', revision, ...steps.at(-1).state })
+  histories.set('s', structuredClone(expected))
+
+  async function check(operation, source, parts, merge = false) {
+    const { main, uc, characters } = await store.mutate('s', revision, operation, { source })
+    if (merge) steps.pop()
+    const restored = operation.type === 'restore' ? { restored: true } : {}
+    steps.push({ revision: ++revision, at, source, parts, ...restored, state: { main, uc, characters } })
+    const count = steps.length
+    while (steps.length > 1 && (steps.length > HISTORY.steps || size() > HISTORY.bytes)) steps.shift()
+    const history = await store.history('s')
+    assert.deepEqual(history.steps.map(s => s.revision), steps.map(s => s.revision))
+    assert.deepEqual(histories.get('s'), expected)
+    historyDomain.tables.sessions.valueSchema.parse(histories.get('s'))
+    return count - steps.length
+  }
+  assert.equal(await check({ type: 'set_uc', text: exact }, 'user', ['UC'], true), 0)
+  assert.equal(await check({ type: 'set_uc', text: exact + 'x' }, 'user', ['UC'], true), 1)
+  const character = { id: 'a', name: 'A', prompt: '\0'.repeat(32768), uc: '景'.repeat(32768) }
+  assert.ok(await check({ type: 'add_character', character }, 'model', ['添加 A']) > 1)
+  await check({ type: 'restore', revision: 50 }, 'model', ['恢复较早版本'])
 })

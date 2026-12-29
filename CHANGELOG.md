@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Cache each history step's byte length so saves can enforce the 4 MiB limit without copying or serializing the full history. The stored format and eviction rules stay the same.
+
 ## 0.2.2 · 2026-11-19
 
 - Rename the install identity to `@miint-sunny/dsh-nai-desk`; 0.2.1 and every earlier release were published under the old name `dsh-nai5-prompting`. The scoped package is not on npm: install it from a GitHub release tag or a local `.tgz`. Row IDs, the preset ID `nai5-prompting`, the HTTP route, the service and storage identifiers and the stored draft format do not change. To upgrade from an older install, remove `dsh-nai5-prompting` first and then add the new package, so that one copy remains; the README lists the cases, including custom profile rows that still name the old package.
