@@ -4,11 +4,11 @@
 
 NAI Desk 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的提示词编写插件，面向 NovelAI Diffusion V5。插件提供「NAI5 提示词」预设和按会话保存的稿纸；模型工具与稿纸编辑的是同一份内容。图像生成仍在 NovelAI 网站完成。
 
-当前版本：**0.2.2**。包名为 `@miint-sunny/dsh-nai-desk`；0.2.1 及更早的版本使用旧包名 `dsh-nai5-prompting`。
+当前版本：**0.3.0**。包名为 `@miint-sunny/dsh-nai-desk`；0.2.1 及更早的版本使用旧包名 `dsh-nai5-prompting`。
 
 ## 系统要求
 
-- DSH App：`>=0.2.1-rc.5 <0.3.0-0`，与 `package.json` 的 `engines.dsh` 一致。
+- DSH App：`>=0.3.0-rc.1 <0.5.0-0`，与 `package.json` 的 `engines.dsh` 一致。DSH 0.2 请使用 [NAI Desk 0.2.2](https://github.com/Miint-Sunny/dsh-nai-desk/releases/tag/v0.2.2)。
 - 目前仅支持 macOS；Windows 还不支持。
 - 使用模型编写提示词需要在 DSH 中配置可用模型。手动编辑稿纸不发起模型请求。
 
@@ -29,8 +29,8 @@ NAI Desk 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 ### 在插件页安装
 
-1. 在 [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) 打开目标版本，复制 `miint-sunny-dsh-nai-desk-0.2.2.tgz` 这类插件附件的链接。
-2. 在 DSH 打开「插件 → 添加插件」，把链接粘贴到「包名或地址」，点「安装」。也可以先下载附件，再填入本机文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz`。
+1. 在 [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) 打开目标版本，复制 `miint-sunny-dsh-nai-desk-0.3.0.tgz` 这类插件附件的链接。
+2. 在 DSH 打开「插件 → 添加插件」，把链接粘贴到「包名或地址」，点「安装」。也可以先下载附件，再填入本机文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-nai-desk-0.3.0.tgz`。
 3. 安装成功后点「立即启用」，或在插件列表打开对应开关。在「插件」页核对组件状态。安装包已包含编译产物。
 
 ### 用命令行安装
@@ -38,8 +38,8 @@ NAI Desk 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 先打开过 DSH 桌面端以初始化 `desktop`，然后完全退出 App。用 App 自带的 `dsh` 执行下列命令，选择附件网址或本机绝对路径。
 
 ```sh
-dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.2.2/miint-sunny-dsh-nai-desk-0.2.2.tgz"
-dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz"
+dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.3.0/miint-sunny-dsh-nai-desk-0.3.0.tgz"
+dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.3.0.tgz"
 ```
 
 安装后重新打开 App，在「插件」页核对状态。
@@ -55,6 +55,8 @@ dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.
 详见[安装指南](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/installation.md)。
 
 ## 从旧版本升级
+
+DSH 升级到 0.3 或 0.4 后，NAI Desk 0.2.2 的「NAI5 提示词」预设无法加载。更新到 0.3.0 后即可恢复；稿纸的存储格式没有变化。
 
 升级前先备份目标 profile。GitHub v0.2.1 或更早版本使用旧包名 `dsh-nai5-prompting`。请先在插件页卸载旧包，再按「安装」一节添加新版。两个包同时留在 profile 里，会让 `nai-desk` 入口和「NAI5 提示词」预设各出现两次。
 
@@ -122,12 +124,12 @@ profile 的 `cordis.patch.yml` 里如果复制过下列行，而且 `name` 写�
 
 | 项目 | 当前声明 |
 |---|---|
-| 安装器声明范围 | dsh `>=0.2.1-rc.5 <0.3.0-0` |
-| 实际验证的宿主 | dsh `0.2.1-rc.5`；0.2.1 和 0.2.2 在 `0.2.2-rc.3` 上做了安装检查 |
+| 安装器声明范围 | dsh `>=0.3.0-rc.1 <0.5.0-0` |
+| 实际验证的宿主 | dsh `0.4.0-rc.1` 和 `0.3.0-rc.5` |
 | 稿纸 HTTP 接口 | `/api/nai-desk/v1` |
 | 稿纸数据格式 | `schemaVersion: 1` |
 
-安装器声明的版本范围不等于每个版本都经过验证。自动测试、隔离环境检查与实际模型质量评估是不同层次的证据。详见 [验证记录](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/verification-0.2.2.md) 和 [变更记录](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/CHANGELOG.md)。
+安装器声明的版本范围不等于每个版本都经过验证。自动测试、隔离环境检查与实际模型质量评估是不同层次的证据。详见 [验证记录](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/verification-0.3.0.md) 和 [变更记录](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/CHANGELOG.md)。
 
 ## 问题反馈
 

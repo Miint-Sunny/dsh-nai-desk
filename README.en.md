@@ -4,11 +4,11 @@
 
 NAI Desk is a prompt-authoring plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), targeting NovelAI Diffusion V5. It provides an NAI5 preset and a session draft editor. Model tools and the editor operate on the same draft; image generation remains on the NovelAI website.
 
-Current version: **0.2.2**. The package name is `@miint-sunny/dsh-nai-desk`; 0.2.1 and earlier use the old name `dsh-nai5-prompting`.
+Current version: **0.3.0**. The package name is `@miint-sunny/dsh-nai-desk`; 0.2.1 and earlier use the old name `dsh-nai5-prompting`.
 
 ## Requirements
 
-- DSH App: `>=0.2.1-rc.5 <0.3.0-0`, matching `engines.dsh` in `package.json`.
+- DSH App: `>=0.3.0-rc.1 <0.5.0-0`, matching `engines.dsh` in `package.json`. On DSH 0.2, use [NAI Desk 0.2.2](https://github.com/Miint-Sunny/dsh-nai-desk/releases/tag/v0.2.2).
 - macOS only. Windows is not supported yet.
 - Model-assisted writing requires a model configured in DSH. Manual draft editing does not send model requests.
 
@@ -29,8 +29,8 @@ The plugin does not perform image generation or website form operations and incl
 
 ### Install from the Plugins page
 
-1. Open the version you want in [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) and copy the link to the plugin asset, such as `miint-sunny-dsh-nai-desk-0.2.2.tgz`.
-2. In DSH, open **Plugins → Add plugin**. Paste the link in **Package name or address**, then click **Install**. You can also download the asset and enter its absolute path, for example `/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz`.
+1. Open the version you want in [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) and copy the link to the plugin asset, such as `miint-sunny-dsh-nai-desk-0.3.0.tgz`.
+2. In DSH, open **Plugins → Add plugin**. Paste the link in **Package name or address**, then click **Install**. You can also download the asset and enter its absolute path, for example `/absolute/path/miint-sunny-dsh-nai-desk-0.3.0.tgz`.
 3. When installation finishes, click **Enable now** or turn on the plugin in the list. Check the component status on the Plugins page. The package includes the compiled files.
 
 ### Install from the command line
@@ -38,8 +38,8 @@ The plugin does not perform image generation or website form operations and incl
 Open DSH Desktop once to initialize `desktop`, then fully quit the App. Use the App-bundled `dsh` with the asset URL or its absolute local path.
 
 ```sh
-dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.2.2/miint-sunny-dsh-nai-desk-0.2.2.tgz"
-dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz"
+dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.3.0/miint-sunny-dsh-nai-desk-0.3.0.tgz"
+dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.3.0.tgz"
 ```
 
 Reopen the App and check the installation on the Plugins page.
@@ -55,6 +55,8 @@ Open the plugin details on the Plugins page and select **Uninstall**. You can al
 See the [installation guide](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/installation.en.md) for details.
 
 ## Upgrading from an older version
+
+After DSH is updated to 0.3 or 0.4, the 「NAI5 提示词」 (NAI5 prompt) preset in NAI Desk 0.2.2 does not load. Update to 0.3.0 to restore it; the stored draft format does not change.
 
 Back up the target profile before upgrading. GitHub v0.2.1 and earlier used the package name `dsh-nai5-prompting`. Uninstall that package on the Plugins page before following the Installation steps. If both packages are installed, the `nai-desk` entry and the NAI5 prompt preset each appear twice.
 
@@ -121,12 +123,12 @@ Project instructions use `NAI.md`. Host-level instructions and permissions still
 
 | Item | Current declaration |
 |---|---|
-| Installer engine range | dsh `>=0.2.1-rc.5 <0.3.0-0` |
-| Host actually verified | dsh `0.2.1-rc.5`; 0.2.1 and 0.2.2 were install-checked on `0.2.2-rc.3` |
+| Installer engine range | dsh `>=0.3.0-rc.1 <0.5.0-0` |
+| Host actually verified | dsh `0.4.0-rc.1` and `0.3.0-rc.5` |
 | Draft HTTP API | `/api/nai-desk/v1` |
 | Stored draft schema | `schemaVersion: 1` |
 
-An engine range is not a claim that every matching release was tested. Automated tests, isolated-host checks, and model-quality evaluation provide different evidence. See the [verification record](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/verification-0.2.2.md) and [changelog](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/CHANGELOG.md).
+An engine range is not a claim that every matching release was tested. Automated tests, isolated-host checks, and model-quality evaluation provide different evidence. See the [verification record](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/verification-0.3.0.md) and [changelog](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/CHANGELOG.md).
 
 ## Reporting problems
 

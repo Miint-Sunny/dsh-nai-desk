@@ -1,13 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 · 2026-12-30
 
+- **Requires DSH 0.3.0-rc.1 or newer, below 0.5.0.** DSH 0.3.0 removed the interface this plugin used to list global tools, so the 「NAI5 提示词」 preset did not load on DSH 0.3 or 0.4. It now uses the interface both versions provide. On DSH 0.2, keep NAI Desk 0.2.2.
+- Keep `apply_patch` out of the preset. DSH 0.3 and later add it wherever a preset mounts `edit`; the model still gets only `read`, `read_image`, `write` and `edit` for files.
 - Cache each history step's byte length so saves can enforce the 4 MiB limit without copying or serializing the full history. The stored format and eviction rules stay the same.
 - Save drafts without waiting for earlier history writes. Each session writes its history in order and finishes pending writes before reading history, restoring a version or closing.
 - Keep caret updates within each card and skip rendering unchanged prompt editors. Hidden editors stay mounted to preserve the selection and undo history.
 - Include the modified fields in the chat card's accessible name, and show keyboard focus on character names and menu items. When you use the keyboard, focus returns to the editor after masking or unmasking, and moves to the restored character's name after undoing a deletion.
 - Switch a version's label and text together, after the version has loaded. Copying while another version loads now always takes the version named at the top.
 - Keep a new selection made in the other prompt tab while masking or unmasking is still pending.
+- Attach `SHA256SUMS.txt` to each release, next to the plugin archive.
 
 ## 0.2.2 · 2026-11-19
 

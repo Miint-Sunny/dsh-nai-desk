@@ -4,8 +4,8 @@
 
 ## Install from the Plugins page
 
-1. Open the version you want in [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) and copy the link to the plugin asset, such as `miint-sunny-dsh-nai-desk-0.2.2.tgz`.
-2. In DSH, open **Plugins → Add plugin**. Paste the link in **Package name or address**, then click **Install**. You can also download the asset and enter its absolute path, for example `/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz`.
+1. Open the version you want in [GitHub Releases](https://github.com/Miint-Sunny/dsh-nai-desk/releases) and copy the link to the plugin asset, such as `miint-sunny-dsh-nai-desk-0.3.0.tgz`.
+2. In DSH, open **Plugins → Add plugin**. Paste the link in **Package name or address**, then click **Install**. You can also download the asset and enter its absolute path, for example `/absolute/path/miint-sunny-dsh-nai-desk-0.3.0.tgz`.
 3. When installation finishes, click **Enable now** or turn on the plugin in the list. Check the component status on the Plugins page. The package includes the compiled files.
 
 ## Install from the command line
@@ -13,8 +13,8 @@
 Open DSH Desktop once to initialize `desktop`, then fully quit the App. Use the App-bundled `dsh` with the asset URL or its absolute local path.
 
 ```sh
-dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.2.2/miint-sunny-dsh-nai-desk-0.2.2.tgz"
-dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.2.2.tgz"
+dsh plugin --profile desktop add "https://github.com/Miint-Sunny/dsh-nai-desk/releases/download/v0.3.0/miint-sunny-dsh-nai-desk-0.3.0.tgz"
+dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.3.0.tgz"
 ```
 
 Reopen the App and check the installation on the Plugins page.
