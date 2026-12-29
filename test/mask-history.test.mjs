@@ -244,3 +244,23 @@ test('a failed history write leaves the draft saved and the next write reloads d
   assert.equal((await store.version('s', 3)).uc, 'second')
   assert.equal(reads, 2)
 })
+
+test('a draft saved while stored history loads is in the list that was already requested', async t => {
+  const loading = Promise.withResolvers(), written = Promise.withResolvers()
+  const state = { main: 'old', uc: '', characters: [] }
+  let stored = { sessionId: 'x', steps: [{ revision: 1, at: 1000, source: 'model', parts: ['主提示词'], state }] }
+  const store = new DeskStore({ persistence: {
+    read: () => ({ schemaVersion: 1, sessionId: 'x', revision: 1, ...state }), write: () => { written.resolve() },
+    readHistory: async () => { await loading.promise; return stored }, writeHistory: (id, value) => { stored = value },
+  } })
+  t.after(() => store.close())
+  const listing = store.history('x')
+  await new Promise(setImmediate)
+  const saving = store.mutate('x', 1, { type: 'set_uc', text: 'new' })
+  await written.promise
+  await new Promise(setImmediate)
+  loading.resolve()
+  const list = await listing
+  await saving
+  assert.deepEqual([list.revision, list.steps.map(step => step.revision)], [2, [1, 2]])
+})

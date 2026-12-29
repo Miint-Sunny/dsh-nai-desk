@@ -316,9 +316,12 @@ export class DeskStore {
   }
 
   async #settledHistory(id) {
-    // A draft may have committed another step while the previous write was pending.
-    while (this.#historyTails.has(id)) await this.#historyTails.get(id)
-    return this.#loadHistory(id)
+    // A draft may commit another step while the previous write, or the first read, is pending.
+    for (;;) {
+      while (this.#historyTails.has(id)) await this.#historyTails.get(id)
+      const entry = await this.#loadHistory(id)
+      if (!this.#historyTails.has(id)) return entry
+    }
   }
 
   /** Step list without draft bodies; the last step is the current draft. */

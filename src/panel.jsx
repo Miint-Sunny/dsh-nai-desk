@@ -4,7 +4,7 @@ import { fieldValue } from './client-state.js'
 import { ActionMenu, Button, PromptTabs, Switch, ToolButton } from './controls.jsx'
 import { HostIcon } from './host-icons.jsx'
 import { PromptEditor, caretTarget } from './editor.jsx'
-import { nextToken } from './mask.js'
+import { nextToken, tokensIn } from './mask.js'
 
 // Eye artwork from the host's credential reveal control (ui-secret-mask SecretText), and the
 // ellipsis, user and exit-fullscreen artwork from ui-primitives and ui-sidebar-right,
@@ -78,25 +78,28 @@ function MaskHint({ target, field, client, busy, onDone }) {
   const getSecret = () => target.kind === 'token' ? client.getSnapshot().draft?.secrets?.[target.token] : undefined
   const secret = useSyncExternalStore(client.subscribe, getSecret, getSecret)
   const keepFocus = event => event.preventDefault()
-  const run = (event, operation, basis) => {
+  const run = (event, build) => {
     const button = event.detail === 0 ? event.currentTarget : null
-    client.command(operation, basis).then(() => onDone(button)).catch(() => {})
+    client.command(build).then(() => onDone(button)).catch(() => {})
   }
   if (target.kind === 'selection') {
-    const mask = event => {
-      const draft = client.getSnapshot().draft
-      const value = fieldValue(draft, field)
+    const mask = event => run(event, draft => {
+      if (fieldValue(draft, field) !== target.value) throw new Error('这一栏的内容已更新，请重新选择要屏蔽的文字。')
       const token = nextToken(draft)
-      run(event, { type: 'mask_span', field, text: value.slice(0, target.start) + token + value.slice(target.end), token, secret: target.text }, { field, value })
-    }
+      return { type: 'mask_span', field, text: target.value.slice(0, target.start) + token + target.value.slice(target.end), token, secret: target.text }
+    })
     return <div className="nd-hint">
       <span className="nd-hint-text">{target.blocked ? '所选内容已包含屏蔽部分' : `已选 ${target.text.length} 个字符`}</span>
       <Button variant="outline" onMouseDown={keepFocus} disabled={busy || target.blocked || !target.text.trim()} onClick={mask}><Icon kind="eyeOff" />向模型屏蔽</Button>
     </div>
   }
+  const unmask = event => run(event, draft => {
+    if (draft.secrets?.[target.token] !== secret) throw new Error('这段屏蔽内容已更新，请核对原文后再取消屏蔽。')
+    return { type: 'unmask', token: target.token }
+  })
   return <div className="nd-hint">
     <span className="nd-hint-text"><mark className="nd-token">{target.token}</mark>{secret === undefined ? '无法读取原文。删除此占位后重新输入。' : <span className="nd-hint-secret">{secret}</span>}</span>
-    {secret !== undefined && <Button variant="outline" onMouseDown={keepFocus} disabled={busy} onClick={event => run(event, { type: 'unmask', token: target.token })}>取消屏蔽</Button>}
+    {secret !== undefined && <Button variant="outline" onMouseDown={keepFocus} disabled={busy} onClick={unmask}>取消屏蔽</Button>}
   </div>
 }
 
@@ -120,13 +123,15 @@ function useCardCaret(field, value, readOnly) {
   const target = useMemo(() => readOnly ? null : caretTarget(caret, field, value), [caret, field, value, readOnly])
   const onCaret = useCallback((next, area) => {
     editor.current = area
-    setCaret(previous => previous?.field === next?.field && previous?.start === next?.start && previous?.end === next?.end ? previous : next)
+    setCaret(previous => previous?.field === next?.field && previous?.start === next?.start && previous?.end === next?.end && previous?.value === next?.value ? previous : next)
   }, [])
   const onDone = button => {
     returnFocus(button, editor.current)
     // The user may have moved on to the other tab and selected text there while the command was pending.
     setCaret(current => current?.field === field ? null : current)
   }
+  // A change from the model ends the selection and removes its button; the editor takes the focus back.
+  useEffect(() => { if (caret && !target && document.activeElement === document.body) editor.current?.focus() }, [caret, target])
   const onBlur = event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setCaret(null)
   }
@@ -182,7 +187,7 @@ const Character = memo(function Character({ id, name, prompt, uc, enabled, maske
         {!readOnly && <ActionMenu label={`角色 ${n} 的更多操作`} icon={<Icon kind="ellipsis" />} disabled={busy} items={[
           { id: 'up', label: '上移', icon: <Icon kind="up" />, disabled: index === 0, onSelect: () => run({ type: 'move_character', id, index: index - 1 }) },
           { id: 'down', label: '下移', icon: <Icon kind="down" />, disabled: index === count - 1, onSelect: () => run({ type: 'move_character', id, index: index + 1 }) },
-          { id: 'delete', label: '删除', icon: <Icon kind="trash" />, danger: true, separatorBefore: true, onSelect: () => onDelete(id, index) },
+          { id: 'delete', label: '删除', icon: <Icon kind="trash" />, danger: true, separatorBefore: true, onSelect: () => onDelete(id) },
         ]} />}
         <ToolButton label={`${collapsed ? '展开' : '收起'}角色 ${n}`} aria-expanded={!collapsed} aria-controls={`nd-character-${id}`}
           onClick={() => setUi(previous => ({ ...previous, collapsed: { ...previous.collapsed, [id]: !collapsed } }))}><Icon kind={collapsed ? 'chevronDown' : 'chevronUp'} /></ToolButton>
@@ -215,7 +220,7 @@ function Conflict({ conflict, client }) {
 
 /**
  * History steps for the header: refreshed after each revision, bodies fetched only for the step on screen and its neighbours.
- * `onUnreadable` gets the revision of a body that could not be fetched; asking for it again retries.
+ * `onUnreadable` gets the revision of a body that could not be fetched; asking for it again retries. The list retries by itself.
  */
 function useHistory(client, revision, visible, onUnreadable) {
   const report = useRef(onUnreadable)
@@ -225,8 +230,11 @@ function useHistory(client, revision, visible, onUnreadable) {
   const [, changed] = useReducer(count => count + 1, 0)
   useEffect(() => {
     if (revision === undefined || !visible) return
-    let cancelled = false
-    const timer = setTimeout(() => client.history().then(value => { if (!cancelled) setSteps(value.steps) }, () => {}), 250)
+    let cancelled = false, timer
+    const read = delay => {
+      timer = setTimeout(() => client.history().then(value => { if (!cancelled) setSteps(value.steps) }, () => { if (!cancelled) read(Math.min(delay * 2, 15_000)) }), delay)
+    }
+    read(250)
     return () => { cancelled = true; clearTimeout(timer) }
   }, [client, revision, visible])
   const load = useCallback(stepRevision => {
@@ -257,12 +265,25 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   const onScreen = useRef({ revision: null, draft: null })
   const undoRef = useRef(null)
   const previousRef = useRef(null)
-  // Without this, a version that cannot be read leaves the panel waiting for it.
-  const history = useHistory(client, state.draft?.revision, visible, unreadable => setViewing(current => current === unreadable ? onScreen.current.revision : current))
-  const removeCharacter = useCallback(async (id, index) => {
-    const character = client.getSnapshot().draft.characters[index]
-    if (character?.id !== id) return
-    try { await client.command({ type: 'remove_character', id }); setRemoved({ character: structuredClone(character), index }) } catch {}
+  const [unreadable, setUnreadable] = useState(false)
+  const asked = useRef(null)
+  asked.current = viewing
+  const history = useHistory(client, state.draft?.revision, visible, failed => {
+    // Neighbours are fetched in advance; only the version the user asked for needs a message.
+    if (asked.current !== failed) return
+    setViewing(onScreen.current.revision)
+    setUnreadable(true)
+  })
+  const removeCharacter = useCallback(async id => {
+    let last
+    try {
+      await client.command(draft => {
+        const index = draft.characters.findIndex(item => item.id === id)
+        last = { character: draft.characters[index], index }
+        return { type: 'remove_character', id }
+      })
+      setRemoved(last)
+    } catch {}
   }, [client])
 
   useEffect(() => {
@@ -297,13 +318,17 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   const busy = state.commandPending
   const requested = viewing === null ? null : history.version(viewing)
   if (viewing === null || requested) onScreen.current = { revision: viewing, draft: requested }
+  // Newer steps can push the version on screen out of the history while another one loads; no step describes it then.
+  if (onScreen.current.revision !== null && !steps.some(item => item.revision === onScreen.current.revision)) onScreen.current = { revision: null, draft: null }
   // Label, text and secrets change together, so a copy always matches the version named on screen.
   const { revision: shownRevision } = onScreen.current
   const reading = shownRevision !== null
   const shown = reading ? onScreen.current.draft : state.draft
   const loading = viewing !== shownRevision
-  const go = index => { if (index >= liveIndex) setViewing(null); else if (index >= 0) setViewing(steps[index].revision) }
-  const shownIndex = reading ? Math.max(0, steps.findIndex(item => item.revision === shownRevision)) : liveIndex
+  // The current draft stays on screen until the first version has loaded. An edit made then would be saved just before the text disappears.
+  const locked = reading || loading
+  const go = index => { setUnreadable(false); if (index >= liveIndex) setViewing(null); else if (index >= 0) setViewing(steps[index].revision) }
+  const shownIndex = reading ? steps.findIndex(item => item.revision === shownRevision) : liveIndex
   const step = steps[shownIndex]
   const [saveLabel, tone] = state.phase === 'conflict' ? ['保存冲突', 'warn'] : state.error ? ['无法同步', 'error'] : state.phase === 'saving' || state.pending ? ['保存中…', ''] : ['已保存', '']
   const atLimit = shown.characters.length >= 22
@@ -317,7 +342,10 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
       if (list) requestAnimationFrame(() => returnFocus(button, list.querySelector(`.nd-name[data-character-id="${removed.character.id}"]`)))
     } catch {}
   }
-  const shared = { client, setUi, busy, readOnly: reading, historySecrets: reading ? shown.secrets : undefined }
+  // A restore can bring the deleted character back, or drop the masked text it refers to.
+  const undoable = removed && !state.draft.characters.some(item => item.id === removed.character.id)
+    && tokensIn(removed.character.prompt + removed.character.uc).every(token => state.draft.secrets?.[token] !== undefined)
+  const shared = { client, setUi, busy: busy || loading, readOnly: locked, historySecrets: locked ? shown.secrets : undefined }
 
   return <div className={`nai-desk${expanded ? ' nd-expanded' : ''}`} onKeyDown={event => {
     if (event.key !== 'Escape') return
@@ -338,9 +366,10 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
         <span className="nd-history-meta"><strong>{who(step)}</strong>{step.at !== null && <span>{when(step.at)}</span>}{!step.restored && step.parts.length > 0 && <span>{step.parts.join('、')}</span>}</span>
         <span className="nd-history-actions">
           <Button variant="outline" onClick={() => go(liveIndex)}>返回当前版本</Button>
-          <Button variant="primary" disabled={busy || loading} onClick={() => client.command({ type: 'restore', revision: shownRevision }).then(() => setViewing(null), () => {})}>恢复此版本</Button>
+          <Button variant="primary" disabled={busy || loading} onClick={() => client.command({ type: 'restore', revision: shownRevision }).then(() => { setViewing(null); setRemoved(null) }, () => {})}>恢复此版本</Button>
         </span>
       </div>}
+      {unreadable && <div className="nd-error" role="alert"><span>无法读取此版本，请重试</span></div>}
       {!reading && state.error && <div className="nd-error" role="alert"><span>{state.error}</span><Button onClick={() => state.pending ? client.flush().catch(() => {}) : client.refresh()}>重试</Button></div>}
       {!reading && state.conflicts.map(conflict => <Conflict key={conflict.field} conflict={conflict} client={client} />)}
       <BaseCard {...shared} tab={ui.baseTab} main={shown.main} uc={shown.uc} mainMasked={shown.mask?.main === true} ucMasked={shown.mask?.uc === true} />
@@ -350,9 +379,9 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
           collapsed={ui.collapsed[id] === true} tab={ui.tabs[id] === 'uc' ? 'uc' : 'prompt'}
           index={index} count={shown.characters.length} onDelete={removeCharacter} />)}
         <div className="nd-notice-region" role="status">
-          {!reading && removed && <div className="nd-notice"><span>{removed.character.name ? `已删除「${removed.character.name}」` : `已删除角色 ${removed.index + 1}`}</span><Button ref={undoRef} disabled={busy} onClick={restoreCharacter}>撤销</Button></div>}
+          {!reading && undoable && <div className="nd-notice"><span>{removed.character.name ? `已删除「${removed.character.name}」` : `已删除角色 ${removed.index + 1}`}</span><Button ref={undoRef} disabled={busy || loading} onClick={restoreCharacter}>撤销</Button></div>}
         </div>
-        {!reading && <button type="button" className="nd-creator" aria-disabled={busy || atLimit || undefined} onClick={() => { if (!busy && !atLimit) client.command({ type: 'add_character', character: {} }).catch(() => {}) }}>
+        {!reading && <button type="button" className="nd-creator" aria-disabled={busy || loading || atLimit || undefined} onClick={() => { if (!busy && !loading && !atLimit) client.command({ type: 'add_character', character: {} }).catch(() => {}) }}>
           {atLimit ? '已达到 22 个角色的上限' : <><Icon kind="plus" />添加角色</>}
         </button>}
       </section>

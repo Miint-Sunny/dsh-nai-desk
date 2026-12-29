@@ -31,7 +31,7 @@ export const PromptEditor = memo(function PromptEditor({ client, field, value, l
   const ranges = useMemo(() => tokenRanges(value), [value])
   const report = () => {
     const el = area.current
-    if (el && document.activeElement === el) onCaret?.({ field, start: el.selectionStart, end: el.selectionEnd }, el)
+    if (el && document.activeElement === el) onCaret?.({ field, start: el.selectionStart, end: el.selectionEnd, value: el.value }, el)
   }
   const keepOutOfPlaceholders = () => {
     const el = area.current
@@ -90,13 +90,17 @@ export const PromptEditor = memo(function PromptEditor({ client, field, value, l
   </div>
 })
 
-/** What the caret touches in this field: a selection that can be masked, or a placeholder that can be revealed. */
+/**
+ * What the caret touches in this field: a selection that can be masked, or a placeholder that can be revealed.
+ * A selection ends when the text it was made in changes, because its offsets then cover other words.
+ */
 export function caretTarget(caret, field, value) {
   if (!caret || caret.field !== field) return null
   const ranges = tokenRanges(value)
   if (caret.end > caret.start) {
+    if (caret.value !== value) return null
     const covers = ranges.some(range => range.start < caret.end && range.end > caret.start)
-    return { kind: 'selection', start: caret.start, end: caret.end, text: value.slice(caret.start, caret.end), blocked: covers }
+    return { kind: 'selection', start: caret.start, end: caret.end, text: value.slice(caret.start, caret.end), value, blocked: covers }
   }
   const range = ranges.find(item => caret.start >= item.start && caret.start <= item.end)
   return range ? { kind: 'token', ...range } : null

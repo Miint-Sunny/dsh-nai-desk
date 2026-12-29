@@ -216,10 +216,10 @@ export class DeskClient {
 
   /**
    * Run one operation after the pending edits are saved.
-   * @param operation - the change to send.
-   * @param basis - field and text the operation was built from; it is refused when saving brought in a newer text.
+   * @param operation - the change to send, or a function that builds it from the draft it will apply to.
+   *   The function throws when that draft no longer holds what the user acted on.
    */
-  async command(operation, basis) {
+  async command(operation) {
     if (this.#commanding) throw new Error('角色操作尚未完成，请稍候。')
     this.#commanding = true
     this.#publish()
@@ -227,11 +227,11 @@ export class DeskClient {
       await this.flush()
       if (this.#closed) throw new Error('编辑器已关闭，请重新打开稿纸。')
       if (this.#conflicts.size || this.#pending.size) throw new Error('请等待保存完成或先处理冲突，再调整角色。')
-      if (basis && fieldValue(this.#server, basis.field) !== basis.value) throw new Error('这一栏的内容已更新，请重新选择要屏蔽的文字。')
       this.#saving = true
       this.#error = null
       this.#publish()
-      const next = await this.#send({ action: 'mutate', expectedRevision: this.#server.revision, operation })
+      const change = typeof operation === 'function' ? operation(structuredClone(this.#server)) : operation
+      const next = await this.#send({ action: 'mutate', expectedRevision: this.#server.revision, operation: change })
       if (this.#closed) return
       this.#adopt(next)
       return next

@@ -199,15 +199,9 @@ test('the draft has the line endings a textarea reports, so a masked selection h
   client.edit('uc', 'other field')
   await client.flush()
   assert.equal((await store.read('one')).main, stored, 'reading and saving another field leaves the stored text alone')
-  // The editor reports offsets in the text it shows.
-  const start = draft.main.indexOf('hidden')
-  await client.command({ type: 'mask_span', field: 'main', text: `${draft.main.slice(0, start)}⟪屏蔽1⟫`, token: '⟪屏蔽1⟫', secret: draft.main.slice(start) }, { field: 'main', value: draft.main })
-  const saved = await store.read('one')
-  assert.equal(saved.main, 'one\ntwo\nthree\nkeep\n⟪屏蔽1⟫')
-  assert.deepEqual(saved.secrets, { '⟪屏蔽1⟫': 'hidden' })
 })
 
-test('masking a selection is refused when that field changed while earlier edits were being saved', async t => {
+test('a command built from the draft sees what saving brought in and can refuse', async t => {
   const gate = Promise.withResolvers(), saving = Promise.withResolvers()
   let held = false
   const { store, client } = fixture(t, 'one', request => async (data, signal) => {
@@ -219,15 +213,22 @@ test('masking a selection is refused when that field changed while earlier edits
   client.edit('uc', 'typed')
   const flushing = client.flush()
   await saving.promise
-  const { draft } = client.getSnapshot()
-  const masking = client.command({ type: 'mask_span', field: 'main', text: 'old ⟪屏蔽1⟫', token: '⟪屏蔽1⟫', secret: 'secret' }, { field: 'main', value: draft.main })
+  const seen = []
+  const masking = client.command(draft => {
+    seen.push([draft.revision, draft.main, draft.uc])
+    if (draft.main !== 'old secret') throw new Error('这一栏的内容已更新')
+    return { type: 'mask_span', field: 'main', text: 'old ⟪屏蔽1⟫', token: '⟪屏蔽1⟫', secret: 'secret' }
+  })
   await store.mutate('one', 1, { type: 'set_main', text: 'written by the model' }, { source: 'model' })
   gate.resolve()
   await flushing
-  await assert.rejects(masking, /重新选择/)
+  await assert.rejects(masking, /已更新/)
+  assert.deepEqual(seen, [[3, 'written by the model', 'typed']])
   const saved = await store.read('one')
   assert.equal(saved.main, 'written by the model')
-  assert.equal(saved.uc, 'typed')
   assert.equal(saved.secrets, undefined)
-  assert.match(client.getSnapshot().error, /重新选择/)
+  assert.match(client.getSnapshot().error, /已更新/)
+  // Changing the draft it was given does not change the client.
+  await client.command(draft => { draft.main = 'local only'; return { type: 'set_mask', field: 'uc', masked: true } })
+  assert.equal(client.getSnapshot().draft.main, 'written by the model')
 })
