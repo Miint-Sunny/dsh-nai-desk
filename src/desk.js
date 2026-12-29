@@ -252,9 +252,20 @@ export function describeChange(before, after) {
   return [...new Set(parts)]
 }
 
-function validHistory(value, id) {
-  if (!isObject(value) || value.sessionId !== id || !Array.isArray(value.steps)) return { sessionId: id, steps: [] }
-  return structuredClone(value)
+function appendStep(entry, step) {
+  const size = Buffer.byteLength(JSON.stringify(step))
+  // Adjacent steps in the JSON array are separated by a single comma.
+  entry.bytes += size + (entry.steps.length ? 1 : 0)
+  entry.steps.push(step)
+  entry.sizes.push(size)
+}
+
+function historyEntry(value, id) {
+  const entry = { steps: [], sizes: [], bytes: Buffer.byteLength(JSON.stringify({ sessionId: id, steps: [] })) }
+  if (isObject(value) && value.sessionId === id && Array.isArray(value.steps)) {
+    for (const step of structuredClone(value.steps)) appendStep(entry, step)
+  }
+  return entry
 }
 
 /**
@@ -268,6 +279,7 @@ export class DeskStore {
   #tails = new Map()
   #listeners = new Map()
   #history = new Map()
+  #historyTails = new Map()
   #now
   #closed = false
 
@@ -296,11 +308,17 @@ export class DeskStore {
 
   #loadHistory(id) {
     if (!this.#history.has(id)) {
-      const loading = Promise.resolve().then(() => this.#persistence.readHistory?.(id)).then(value => validHistory(value, id))
+      const loading = Promise.resolve().then(() => this.#persistence.readHistory?.(id)).then(value => historyEntry(value, id))
       this.#history.set(id, loading)
       loading.catch(() => { if (this.#history.get(id) === loading) this.#history.delete(id) })
     }
     return this.#history.get(id)
+  }
+
+  async #settledHistory(id) {
+    // A draft may have committed another step while the previous write was pending.
+    while (this.#historyTails.has(id)) await this.#historyTails.get(id)
+    return this.#loadHistory(id)
   }
 
   /** Step list without draft bodies; the last step is the current draft. */
@@ -308,7 +326,7 @@ export class DeskStore {
     this.#assertOpen()
     sessionKey(id)
     await this.#tails.get(id)?.catch(() => {})
-    const { steps } = await this.#loadHistory(id)
+    const { steps } = await this.#settledHistory(id)
     return { sessionId: id, revision: (await this.#load(id)).revision, steps: steps.map(({ state, ...meta }) => structuredClone(meta)) }
   }
 
@@ -316,30 +334,41 @@ export class DeskStore {
     this.#assertOpen()
     sessionKey(id)
     integer(revision, 0, Number.MAX_SAFE_INTEGER, 'revision')
-    const step = (await this.#loadHistory(id)).steps.find(item => item.revision === revision)
+    // A restore already holds the draft queue, so only wait for history here.
+    const step = (await this.#settledHistory(id)).steps.find(item => item.revision === revision)
     if (!step) throw new DeskError('not_found', '该版本已不在版本历史中，请刷新后重试。')
     return { sessionId: id, revision, ...structuredClone(step.state) }
   }
 
   /** Best effort: a history failure never undoes or blocks the draft write that already landed. */
-  async #record(id, before, after, source, restored) {
+  #record(id, before, after, source, restored) {
     if (!this.#persistence.writeHistory) return
-    try {
-      const history = structuredClone(await this.#loadHistory(id))
-      const { steps } = history
-      const at = this.#now()
-      if (!steps.length && before.revision > 0) steps.push({ revision: before.revision, at: null, source: 'earlier', parts: [], state: contentOf(before) })
+    const at = this.#now()
+    const previous = this.#historyTails.get(id) ?? Promise.resolve()
+    const current = previous.then(async () => {
+      const cached = await this.#loadHistory(id)
+      const entry = { steps: cached.steps.slice(), sizes: cached.sizes.slice(), bytes: cached.bytes }
+      const { steps, sizes } = entry
+      if (!steps.length && before.revision > 0) appendStep(entry, { revision: before.revision, at: null, source: 'earlier', parts: [], state: contentOf(before) })
       const parts = restored ? ['恢复较早版本'] : describeChange(before, after)
       const last = steps.at(-1)
       if (!restored && last?.source === source && !last.restored && last.at !== null && at - last.at < HISTORY.mergeMs[source]) {
-        Object.assign(last, { revision: after.revision, at, parts: [...new Set([...last.parts, ...parts])].slice(0, 12), state: contentOf(after) })
-      } else steps.push({ revision: after.revision, at, source, parts, ...(restored ? { restored: true } : {}), state: contentOf(after) })
-      while (steps.length > 1 && (steps.length > HISTORY.steps || Buffer.byteLength(JSON.stringify(history)) > HISTORY.bytes)) steps.shift()
-      await this.#persistence.writeHistory(id, history)
-      this.#history.set(id, Promise.resolve(history))
-    } catch {
+        steps.pop()
+        entry.bytes -= sizes.pop() + (steps.length ? 1 : 0)
+        appendStep(entry, { ...last, revision: after.revision, at, parts: [...new Set([...last.parts, ...parts])].slice(0, 12), state: contentOf(after) })
+      } else appendStep(entry, { revision: after.revision, at, source, parts, ...(restored ? { restored: true } : {}), state: contentOf(after) })
+      while (steps.length > 1 && (steps.length > HISTORY.steps || entry.bytes > HISTORY.bytes)) {
+        steps.shift()
+        entry.bytes -= sizes.shift() + 1
+      }
+      await this.#persistence.writeHistory(id, { sessionId: id, steps })
+      this.#history.set(id, Promise.resolve(entry))
+    }).catch(() => {
       this.#history.delete(id)
-    }
+    }).finally(() => {
+      if (this.#historyTails.get(id) === current) this.#historyTails.delete(id)
+    })
+    this.#historyTails.set(id, current)
   }
 
   async mutate(id, expectedRevision, operation, { source = 'user' } = {}) {
@@ -364,7 +393,7 @@ export class DeskStore {
       await this.#persistence.write(id, structuredClone(next))
       this.#loaded.set(id, Promise.resolve(next))
       for (const listener of [...(this.#listeners.get(id) ?? [])]) listener(null, next)
-      await this.#record(id, before, next, source, restored)
+      this.#record(id, before, next, source, restored)
       return structuredClone(next)
     })
     this.#tails.set(id, current)
@@ -410,6 +439,7 @@ export class DeskStore {
     for (const listeners of this.#listeners.values()) for (const listener of [...listeners]) listener(new DeskError('closed', '稿纸服务已关闭，请重新连接后重试。'))
     this.#listeners.clear()
     await Promise.allSettled([...this.#tails.values()])
+    await Promise.allSettled([...this.#historyTails.values()])
     this.#loaded.clear()
     this.#history.clear()
   }

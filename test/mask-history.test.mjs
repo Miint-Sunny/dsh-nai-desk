@@ -1,15 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DeskStore, HISTORY } from '../src/desk.js'
+import { historyDomain } from '../src/host.js'
 import { createDeskTools } from '../src/tools.js'
 
-function setup() {
+function setup(overrides = {}) {
   const records = new Map(), histories = new Map()
   let clock = 1_000_000
   const store = new DeskStore({
     persistence: {
       read: id => records.get(id), write: (id, value) => records.set(id, structuredClone(value)),
       readHistory: id => histories.get(id), writeHistory: (id, value) => histories.set(id, structuredClone(value)),
+      ...overrides,
     },
     now: () => clock,
   })
@@ -122,4 +124,123 @@ test('the editor cannot use the internal replace operation and restore of an unk
   await assert.rejects(store.mutate('s', 0, { type: 'replace', state: { main: 'x', uc: '', characters: [] } }), { code: 'invalid_input' })
   await assert.rejects(store.mutate('s', 0, { type: 'restore', revision: 99 }), { code: 'not_found' })
   await assert.rejects(store.mutate('s', 0, { type: 'mask_span', field: 'main', text: 'no token', token: '⟪屏蔽1⟫', secret: 'x' }), { code: 'invalid_input' })
+})
+
+test('old history keeps exactly the same steps as full JSON sizing at the byte limit and after multiple evictions', async () => {
+  const { store, records, histories } = setup()
+  const at = 1_000_000
+  const expected = { sessionId: 's', steps: Array.from({ length: HISTORY.steps }, (_, i) => ({
+    revision: i + 1, at, source: 'user', parts: ['UC'], state: { main: '画'.repeat(23000), uc: '', characters: [] },
+  })) }
+  const { steps } = expected
+  const size = () => Buffer.byteLength(JSON.stringify(expected))
+  const exact = '😀\n"'
+  steps.at(-1).state.uc = exact
+  const padding = HISTORY.bytes - size()
+  steps[0].state.uc = 'x'.repeat(Math.floor(padding / 2))
+  steps[1].state.uc = 'x'.repeat(Math.ceil(padding / 2))
+  assert.equal(size(), HISTORY.bytes)
+  steps.at(-1).state.uc = ''
+  let revision = HISTORY.steps
+  records.set('s', { schemaVersion: 1, sessionId: 's', revision, ...steps.at(-1).state })
+  histories.set('s', structuredClone(expected))
+
+  async function check(operation, source, parts, merge = false) {
+    const { main, uc, characters } = await store.mutate('s', revision, operation, { source })
+    if (merge) steps.pop()
+    const restored = operation.type === 'restore' ? { restored: true } : {}
+    steps.push({ revision: ++revision, at, source, parts, ...restored, state: { main, uc, characters } })
+    const count = steps.length
+    while (steps.length > 1 && (steps.length > HISTORY.steps || size() > HISTORY.bytes)) steps.shift()
+    const history = await store.history('s')
+    assert.deepEqual(history.steps.map(s => s.revision), steps.map(s => s.revision))
+    assert.deepEqual(histories.get('s'), expected)
+    historyDomain.tables.sessions.valueSchema.parse(histories.get('s'))
+    return count - steps.length
+  }
+  assert.equal(await check({ type: 'set_uc', text: exact }, 'user', ['UC'], true), 0)
+  assert.equal(await check({ type: 'set_uc', text: exact + 'x' }, 'user', ['UC'], true), 1)
+  const character = { id: 'a', name: 'A', prompt: '\0'.repeat(32768), uc: '景'.repeat(32768) }
+  assert.ok(await check({ type: 'add_character', character }, 'model', ['添加 A']) > 1)
+  await check({ type: 'restore', revision: 50 }, 'model', ['恢复较早版本'])
+})
+
+test('slow history writes preserve save times and order without blocking drafts or other sessions', async t => {
+  const gate = Promise.withResolvers()
+  t.after(() => gate.resolve())
+  const writes = [], saved = [], finished = []
+  const { store, tick, histories } = setup({
+    async writeHistory(id, value) {
+      writes.push([id, value.steps.at(-1).revision])
+      if (id === 's') await gate.promise
+      histories.set(id, value)
+    },
+  })
+  const save = revision => store.mutate('s', revision, { type: 'set_main', text: String(revision + 1) })
+    .then(s => saved.push(s.revision))
+  const first = save(0)
+  await new Promise(setImmediate)
+  assert.deepEqual(saved, [1])
+  await first
+  tick(HISTORY.mergeMs.user)
+  await save(1)
+  tick(1)
+  await save(2)
+  await assert.rejects(save(1), error => error.code === 'conflict' && error.current.revision === 3)
+  await store.mutate('other', 0, { type: 'set_main', text: 'other' })
+  assert.equal((await store.history('other')).steps.length, 1)
+  assert.deepEqual(writes, [['s', 1], ['other', 1]])
+
+  const pending = [
+    store.history('s'), store.version('s', 3), store.mutate('s', 3, { type: 'restore', revision: 1 }),
+  ].map(promise => promise.finally(() => finished.push(true)))
+  await new Promise(setImmediate)
+  assert.equal(finished.length, 0)
+  assert.equal((await store.read('s')).revision, 3)
+  gate.resolve()
+  const [history, version, restored] = await Promise.all(pending)
+  assert.deepEqual(history.steps.map(s => [s.revision, s.at]), [[1, 1_000_000], [3, 1_000_000 + HISTORY.mergeMs.user + 1]])
+  assert.equal(version.main, '3')
+  assert.equal(restored.main, '1')
+  await store.close()
+  assert.deepEqual(writes, [['s', 1], ['other', 1], ['s', 2], ['s', 3], ['s', 4]])
+  assert.equal(histories.get('s').steps.at(-1).restored, true)
+})
+
+test('close drains history queued by an in-flight draft before the store is reopened', async () => {
+  const draft = Promise.withResolvers(), history = Promise.withResolvers()
+  const { store, records, histories } = setup({
+    async write(id, value) { await draft.promise; records.set(id, value) },
+    async writeHistory(id, value) { await history.promise; histories.set(id, value) },
+  })
+  const saving = store.mutate('s', 0, { type: 'set_main', text: 'last edit' })
+  await new Promise(setImmediate)
+  let closed = false
+  const closing = store.close().then(() => { closed = true })
+  draft.resolve()
+  await new Promise(setImmediate)
+  assert.equal(closed, false)
+  history.resolve()
+  await Promise.all([saving, closing])
+  const reopened = new DeskStore({ persistence: { read: id => records.get(id), readHistory: id => histories.get(id) } })
+  assert.equal((await reopened.history('s')).revision, 1)
+  assert.equal((await reopened.version('s', 1)).main, 'last edit')
+  await reopened.close()
+})
+
+test('a failed history write leaves the draft saved and the next write reloads durable steps', async () => {
+  let reads = 0
+  const { store, histories } = setup({
+    readHistory(id) { reads++; return histories.get(id) },
+    async writeHistory(id, value) {
+      if (value.steps.at(-1).revision === 2) throw new Error('history unavailable')
+      histories.set(id, value)
+    },
+  })
+  await store.mutate('s', 0, { type: 'set_main', text: 'first' })
+  await store.mutate('s', 1, { type: 'set_uc', text: 'second' }, { source: 'model' })
+  await store.mutate('s', 2, { type: 'set_main', text: 'third' }, { source: 'model' })
+  assert.deepEqual((await store.history('s')).steps.map(s => s.revision), [1, 3])
+  assert.equal((await store.version('s', 3)).uc, 'second')
+  assert.equal(reads, 2)
 })

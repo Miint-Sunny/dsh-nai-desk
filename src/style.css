@@ -167,7 +167,7 @@
   border: none; border-radius: var(--dsw-radius-md); background: transparent; cursor: pointer;
   color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; text-align: start;
 }
-.nai-desk .nd-menu-item:focus-visible:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); outline: none; }
+.nai-desk .nd-menu-item:focus-visible:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .nai-desk .nd-menu-item:disabled { opacity: .4; cursor: not-allowed; }
 .nai-desk .nd-menu-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--dsw-alias-menu-icon); }
 .nai-desk .nd-menu-icon svg { width: 14px; height: 14px; }
@@ -218,7 +218,8 @@
 .nai-desk.nd-expanded .nd-base .nd-prompt-panel { flex: 1 1 auto; display: flex; min-height: 0; }
 .nai-desk.nd-expanded .nd-base .nd-editor { flex: 1 1 auto; height: auto; max-height: none; }
 
-.nai-desk .nd-tool:focus-visible, .nai-desk .nd-button:focus-visible, .nai-desk .nd-tab:focus-visible, .nai-desk .nd-creator:focus-visible {
+.nai-desk .nd-tool:focus-visible, .nai-desk .nd-button:focus-visible, .nai-desk .nd-tab:focus-visible, .nai-desk .nd-creator:focus-visible,
+.nai-desk .nd-menu-item:focus-visible:not(:disabled), .nai-desk .nd-name:focus-visible:not([data-pointer-focus]) {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px;
 }
 .nai-desk .nd-switch:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }

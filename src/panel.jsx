@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { PRESET_ID } from './protocol.js'
 import { fieldValue } from './client-state.js'
 import { ActionMenu, Button, PromptTabs, Switch, ToolButton } from './controls.jsx'
@@ -67,27 +67,36 @@ function when(at) {
 const who = step => step.restored ? '恢复较早版本' : step.source === 'model' ? '模型修改' : step.source === 'user' ? '手动修改' : '较早的内容'
 const describe = step => [who(step), when(step.at), step.restored ? '' : step.parts.join('、')].filter(Boolean).join(' · ')
 
+// A command can disable or remove its button. Don't take focus back if the user moved on.
+function returnFocus(button, target) {
+  if (button && (document.activeElement === button || document.activeElement === document.body)) target?.focus()
+}
+
 /** Under the editor: mask the selected text, or show and reveal the placeholder at the caret. */
-function MaskHint({ target, field, client, busy, setCaret }) {
-  if (!target) return null
+function MaskHint({ target, field, client, busy, onDone }) {
+  // A remote edit can replace the original text without changing the placeholder.
+  const getSecret = () => target.kind === 'token' ? client.getSnapshot().draft?.secrets?.[target.token] : undefined
+  const secret = useSyncExternalStore(client.subscribe, getSecret, getSecret)
   const keepFocus = event => event.preventDefault()
-  const run = operation => client.command(operation).then(() => setCaret(null)).catch(() => {})
+  const run = (event, operation) => {
+    const button = event.detail === 0 ? event.currentTarget : null
+    client.command(operation).then(() => onDone(button)).catch(() => {})
+  }
   if (target.kind === 'selection') {
-    const mask = () => {
+    const mask = event => {
       const draft = client.getSnapshot().draft
       const value = fieldValue(draft, field)
       const token = nextToken(draft)
-      run({ type: 'mask_span', field, text: value.slice(0, target.start) + token + value.slice(target.end), token, secret: target.text })
+      run(event, { type: 'mask_span', field, text: value.slice(0, target.start) + token + value.slice(target.end), token, secret: target.text })
     }
     return <div className="nd-hint">
       <span className="nd-hint-text">{target.blocked ? '所选内容已包含屏蔽部分' : `已选 ${target.text.length} 个字符`}</span>
       <Button variant="outline" onMouseDown={keepFocus} disabled={busy || target.blocked || !target.text.trim()} onClick={mask}><Icon kind="eyeOff" />向模型屏蔽</Button>
     </div>
   }
-  const secret = client.getSnapshot().draft?.secrets?.[target.token]
   return <div className="nd-hint">
     <span className="nd-hint-text"><mark className="nd-token">{target.token}</mark>{secret === undefined ? '无法读取原文。删除此占位后重新输入。' : <span className="nd-hint-secret">{secret}</span>}</span>
-    {secret !== undefined && <Button variant="outline" onMouseDown={keepFocus} disabled={busy} onClick={() => run({ type: 'unmask', token: target.token })}>取消屏蔽</Button>}
+    {secret !== undefined && <Button variant="outline" onMouseDown={keepFocus} disabled={busy} onClick={event => run(event, { type: 'unmask', token: target.token })}>取消屏蔽</Button>}
   </div>
 }
 
@@ -104,15 +113,35 @@ function MaskToggle({ name, masked, readOnly, busy, onToggle }) {
   </ToolButton>
 }
 
-function BaseCard({ draft, client, ui, setUi, readOnly, caret, setCaret, busy }) {
+function useCardCaret(field, value, readOnly) {
+  const [caret, setCaret] = useState(null)
+  const editor = useRef(null)
+  useLayoutEffect(() => { setCaret(null) }, [field, readOnly])
+  const target = useMemo(() => readOnly ? null : caretTarget(caret, field, value), [caret, field, value, readOnly])
+  const onCaret = useCallback((next, area) => {
+    editor.current = area
+    setCaret(previous => previous?.field === next?.field && previous?.start === next?.start && previous?.end === next?.end ? previous : next)
+  }, [])
+  const onDone = button => {
+    returnFocus(button, editor.current)
+    // The user may have moved on to the other tab and selected text there while the command was pending.
+    setCaret(current => current?.field === field ? null : current)
+  }
+  const onBlur = event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setCaret(null)
+  }
+  return { target, onCaret, onDone, onBlur }
+}
+
+const BaseCard = memo(function BaseCard({ main, uc, mainMasked, ucMasked, tab, client, setUi, readOnly, historySecrets, busy }) {
   const tabsId = useId()
-  const tab = ui.baseTab
+  const { target, onCaret, onDone, onBlur } = useCardCaret(tab, tab === 'main' ? main : uc, readOnly)
   const options = [
-    { value: 'main', label: tabLabel('主提示词', draft.mask?.main === true) },
-    { value: 'uc', label: tabLabel('UC', draft.mask?.uc === true), title: '负面提示词' },
+    { value: 'main', text: main, label: tabLabel('主提示词', mainMasked) },
+    { value: 'uc', text: uc, label: tabLabel('UC', ucMasked), title: '负面提示词' },
   ]
-  const masked = draft.mask?.[tab] === true
-  return <section className="nd-card nd-base" aria-label="主提示词与 UC">
+  const masked = tab === 'main' ? mainMasked : ucMasked
+  return <section className="nd-card nd-base" aria-label="主提示词与 UC" onBlur={onBlur}>
     <div className="nd-card-head">
       <PromptTabs id={tabsId} value={tab} options={options} label="主提示词与 UC" onChange={value => setUi(previous => ({ ...previous, baseTab: value }))} />
       <span className="nd-head-fill" />
@@ -120,37 +149,40 @@ function BaseCard({ draft, client, ui, setUi, readOnly, caret, setCaret, busy })
         onToggle={() => client.command({ type: 'set_mask', field: tab, masked: !masked }).catch(() => {})} />
     </div>
     {options.map(option => <div className="nd-prompt-panel" key={option.value} role="tabpanel" id={`${tabsId}-${option.value}-panel`} aria-labelledby={`${tabsId}-${option.value}`} hidden={tab !== option.value}>
-      <PromptEditor client={client} field={option.value} value={draft[option.value]} label={option.value === 'main' ? '主提示词' : 'UC'} secrets={draft.secrets} readOnly={readOnly} onCaret={setCaret} />
+      <PromptEditor client={client} field={option.value} value={option.text} label={option.value === 'main' ? '主提示词' : 'UC'} historySecrets={historySecrets} readOnly={readOnly} onCaret={onCaret} />
     </div>)}
-    {!readOnly && <MaskHint target={caretTarget(caret, tab, draft[tab])} field={tab} client={client} busy={busy} setCaret={setCaret} />}
+    {target && <MaskHint target={target} field={tab} client={client} busy={busy} onDone={onDone} />}
   </section>
-}
+})
 
-function Character({ draft, character, index, count, client, ui, setUi, busy, readOnly, caret, setCaret, onDelete }) {
+const Character = memo(function Character({ id, name, prompt, uc, enabled, masked, index, count, client, tab, collapsed, setUi, busy, readOnly, historySecrets, onDelete }) {
   const tabsId = useId()
-  const id = character.id
-  const collapsed = ui.collapsed[id] === true
-  const tab = ui.tabs[id] === 'uc' ? 'uc' : 'prompt'
   const field = `character:${id}:${tab}`
+  const { target, onCaret, onDone, onBlur } = useCardCaret(collapsed ? null : field, tab === 'prompt' ? prompt : uc, readOnly)
   const run = operation => client.command(operation).catch(() => {})
   const n = index + 1
-  const options = [{ value: 'prompt', label: '提示词' }, { value: 'uc', label: 'UC', title: '角色的负面提示词' }]
-  return <section className={`nd-card nd-character${character.enabled ? '' : ' nd-disabled'}`}>
+  const options = [{ value: 'prompt', text: prompt, label: '提示词' }, { value: 'uc', text: uc, label: 'UC', title: '角色的负面提示词' }]
+  return <section className={`nd-card nd-character${enabled ? '' : ' nd-disabled'}`} onBlur={onBlur}>
     <div className="nd-card-head">
-      <span className="nd-gender"><Icon kind={genderOf(character.prompt)} /></span>
-      <input aria-label={`角色 ${n} 名称`} className="nd-name" value={character.name} maxLength={128} placeholder={`角色 ${n}`} readOnly={readOnly}
+      <span className="nd-gender"><Icon kind={genderOf(prompt)} /></span>
+      {/* Text inputs can match :focus-visible even when clicked. */}
+      <input aria-label={`角色 ${n} 名称`} className="nd-name" data-character-id={id} value={name} maxLength={128} placeholder={`角色 ${n}`} readOnly={readOnly}
+        onPointerDown={event => { event.currentTarget.dataset.pointerFocus = '' }}
         onChange={event => client.edit(`character:${id}:name`, event.currentTarget.value)}
-        onBlur={() => { if (!readOnly) client.flush().catch(() => {}) }} />
+        onBlur={event => {
+          delete event.currentTarget.dataset.pointerFocus
+          if (!readOnly) client.flush().catch(() => {})
+        }} />
       <div className="nd-actions">
-        <MaskToggle name={`角色 ${n}`} masked={character.masked === true} readOnly={readOnly} busy={busy}
-          onToggle={() => run({ type: 'set_character', id, patch: { masked: !character.masked } })} />
-        <Switch checked={character.enabled} label={`启用角色 ${n}`} disabled={busy && !readOnly} readOnly={readOnly}
-          title={readOnly ? (character.enabled ? '已启用' : '已停用') : character.enabled ? `停用角色 ${n}` : `启用角色 ${n}`}
+        <MaskToggle name={`角色 ${n}`} masked={masked} readOnly={readOnly} busy={busy}
+          onToggle={() => run({ type: 'set_character', id, patch: { masked: !masked } })} />
+        <Switch checked={enabled} label={`启用角色 ${n}`} disabled={busy && !readOnly} readOnly={readOnly}
+          title={readOnly ? (enabled ? '已启用' : '已停用') : enabled ? `停用角色 ${n}` : `启用角色 ${n}`}
           onChange={enabled => run({ type: 'set_character', id, patch: { enabled } })} />
         {!readOnly && <ActionMenu label={`角色 ${n} 的更多操作`} icon={<Icon kind="ellipsis" />} disabled={busy} items={[
           { id: 'up', label: '上移', icon: <Icon kind="up" />, disabled: index === 0, onSelect: () => run({ type: 'move_character', id, index: index - 1 }) },
           { id: 'down', label: '下移', icon: <Icon kind="down" />, disabled: index === count - 1, onSelect: () => run({ type: 'move_character', id, index: index + 1 }) },
-          { id: 'delete', label: '删除', icon: <Icon kind="trash" />, danger: true, separatorBefore: true, onSelect: () => onDelete(character, index) },
+          { id: 'delete', label: '删除', icon: <Icon kind="trash" />, danger: true, separatorBefore: true, onSelect: () => onDelete(id, index) },
         ]} />}
         <ToolButton label={`${collapsed ? '展开' : '收起'}角色 ${n}`} aria-expanded={!collapsed} aria-controls={`nd-character-${id}`}
           onClick={() => setUi(previous => ({ ...previous, collapsed: { ...previous.collapsed, [id]: !collapsed } }))}><Icon kind={collapsed ? 'chevronDown' : 'chevronUp'} /></ToolButton>
@@ -160,12 +192,12 @@ function Character({ draft, character, index, count, client, ui, setUi, busy, re
       <PromptTabs id={tabsId} value={tab} options={options} label={`角色 ${n} 的提示词与 UC`}
         onChange={value => setUi(previous => ({ ...previous, tabs: { ...previous.tabs, [id]: value } }))} />
       {options.map(option => <div key={option.value} className="nd-prompt-panel" role="tabpanel" id={`${tabsId}-${option.value}-panel`} aria-labelledby={`${tabsId}-${option.value}`} hidden={tab !== option.value}>
-        <PromptEditor client={client} field={`character:${id}:${option.value}`} value={character[option.value]} label={`角色 ${n} ${option.value === 'prompt' ? '提示词' : 'UC'}`} secrets={draft.secrets} readOnly={readOnly} onCaret={setCaret} />
+        <PromptEditor client={client} field={`character:${id}:${option.value}`} value={option.text} label={`角色 ${n} ${option.value === 'prompt' ? '提示词' : 'UC'}`} historySecrets={historySecrets} readOnly={readOnly} onCaret={onCaret} />
       </div>)}
-      {!readOnly && <MaskHint target={caretTarget(caret, field, character[tab])} field={field} client={client} busy={busy} setCaret={setCaret} />}
+      {target && <MaskHint target={target} field={field} client={client} busy={busy} onDone={onDone} />}
     </div>
   </section>
-}
+})
 
 function Conflict({ conflict, client }) {
   const label = conflict.field === 'main' ? '主提示词' : conflict.field === 'uc' ? 'UC' : conflict.field.endsWith(':name') ? '角色名称' : conflict.field.endsWith(':uc') ? '角色 UC' : '角色提示词'
@@ -215,11 +247,16 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   const [ui, setUi] = useState(() => readUi(sessionId))
   const [expanded, setExpanded] = useState(false)
   const [removed, setRemoved] = useState(null)
-  const [caret, setCaret] = useState(null)
+  // `viewing` is the version asked for; `onScreen` is the one shown until that version has loaded. Null is the current draft.
   const [viewing, setViewing] = useState(null)
-  const shownRef = useRef(null)
+  const onScreen = useRef({ revision: null, draft: null })
   const undoRef = useRef(null)
   const history = useHistory(client, state.draft?.revision, visible)
+  const removeCharacter = useCallback(async (id, index) => {
+    const character = client.getSnapshot().draft.characters[index]
+    if (character?.id !== id) return
+    try { await client.command({ type: 'remove_character', id }); setRemoved({ character: structuredClone(character), index }) } catch {}
+  }, [client])
 
   useEffect(() => {
     if (preset !== PRESET_ID || !visible) return
@@ -245,51 +282,60 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   if (!state.draft) return <div className="nai-desk nd-message" role="status">{state.error ?? '正在读取稿纸…'}{state.error && <Button variant="outline" onClick={() => client.refresh()}>重试</Button>}</div>
 
   const busy = state.commandPending
-  const reading = viewing !== null
-  const loaded = reading ? history.version(viewing) : state.draft
-  if (loaded) shownRef.current = loaded
-  const shown = loaded ?? shownRef.current ?? state.draft
-  const loading = reading && !loaded
-  const go = index => { setCaret(null); if (index >= liveIndex) setViewing(null); else if (index >= 0) setViewing(steps[index].revision) }
-  const step = steps[viewIndex]
+  const requested = viewing === null ? null : history.version(viewing)
+  if (viewing === null || requested) onScreen.current = { revision: viewing, draft: requested }
+  // Label, text and secrets change together, so a copy always matches the version named on screen.
+  const { revision: shownRevision } = onScreen.current
+  const reading = shownRevision !== null
+  const shown = reading ? onScreen.current.draft : state.draft
+  const loading = viewing !== shownRevision
+  const go = index => { if (index >= liveIndex) setViewing(null); else if (index >= 0) setViewing(steps[index].revision) }
+  const shownIndex = reading ? Math.max(0, steps.findIndex(item => item.revision === shownRevision)) : liveIndex
+  const step = steps[shownIndex]
   const [saveLabel, tone] = state.phase === 'conflict' ? ['保存冲突', 'warn'] : state.error ? ['无法同步', 'error'] : state.phase === 'saving' || state.pending ? ['保存中…', ''] : ['已保存', '']
   const atLimit = shown.characters.length >= 22
-  const removeCharacter = async (character, index) => {
-    try { await client.command({ type: 'remove_character', id: character.id }); setRemoved({ character: structuredClone(character), index }) } catch {}
-  }
-  const restoreCharacter = async () => {
+  const restoreCharacter = async event => {
     if (!removed) return
-    try { await client.command({ type: 'add_character', character: removed.character, index: Math.min(removed.index, client.getSnapshot().draft.characters.length) }); setRemoved(null) } catch {}
+    const button = event.detail === 0 ? event.currentTarget : null
+    const list = button?.closest('.nd-characters')
+    try {
+      await client.command({ type: 'add_character', character: removed.character, index: Math.min(removed.index, client.getSnapshot().draft.characters.length) })
+      setRemoved(null)
+      if (list) requestAnimationFrame(() => returnFocus(button, list.querySelector(`.nd-name[data-character-id="${removed.character.id}"]`)))
+    } catch {}
   }
-  const shared = { draft: shown, client, ui, setUi, busy, readOnly: reading, caret, setCaret }
+  const shared = { client, setUi, busy, readOnly: reading, historySecrets: reading ? shown.secrets : undefined }
 
   return <div className={`nai-desk${expanded ? ' nd-expanded' : ''}`} onKeyDown={event => {
     if (event.key !== 'Escape') return
-    if (reading) { go(liveIndex); event.stopPropagation() } else if (expanded) { setExpanded(false); event.stopPropagation() }
+    if (viewing !== null) { go(liveIndex); event.stopPropagation() } else if (expanded) { setExpanded(false); event.stopPropagation() }
   }}>
     <header className="nd-header">
       <span className="nd-status" data-tone={tone || undefined} role="status">{saveLabel}</span>
       {liveIndex > 0 && <div className="nd-steps" role="group" aria-label="版本历史">
         <ToolButton label="上一个版本" disabled={viewIndex <= 0} onClick={() => go(viewIndex - 1)}><Icon kind="back" /></ToolButton>
-        <span className="nd-step-count" title={step ? describe(step) : '当前版本'}>{viewIndex + 1} / {liveIndex + 1}</span>
-        <ToolButton label="下一个版本" disabled={!reading} onClick={() => go(viewIndex + 1)}><Icon kind="forward" /></ToolButton>
+        <span className="nd-step-count" title={step ? describe(step) : '当前版本'}>{shownIndex + 1} / {liveIndex + 1}</span>
+        <ToolButton label="下一个版本" disabled={viewing === null} onClick={() => go(viewIndex + 1)}><Icon kind="forward" /></ToolButton>
       </div>}
       <ToolButton label={expanded ? '退出全栏编辑' : '全栏编辑'} onClick={() => setExpanded(value => !value)}><Icon kind={expanded ? 'shrink' : 'expand'} /></ToolButton>
     </header>
-    <div className="nd-visually-hidden" role="status">{reading ? `正在查看第 ${viewIndex + 1} 个版本，共 ${liveIndex + 1} 个` : ''}</div>
+    <div className="nd-visually-hidden" role="status">{reading ? `正在查看第 ${shownIndex + 1} 个版本，共 ${liveIndex + 1} 个` : ''}</div>
     <div className="nd-body" data-reading={reading || undefined} aria-busy={loading || undefined}>
       {reading && step && <div className="nd-history-bar">
         <span className="nd-history-meta"><strong>{who(step)}</strong>{step.at !== null && <span>{when(step.at)}</span>}{!step.restored && step.parts.length > 0 && <span>{step.parts.join('、')}</span>}</span>
         <span className="nd-history-actions">
           <Button variant="outline" onClick={() => go(liveIndex)}>返回当前版本</Button>
-          <Button variant="primary" disabled={busy || loading} onClick={() => client.command({ type: 'restore', revision: viewing }).then(() => setViewing(null), () => {})}>恢复此版本</Button>
+          <Button variant="primary" disabled={busy || loading} onClick={() => client.command({ type: 'restore', revision: shownRevision }).then(() => setViewing(null), () => {})}>恢复此版本</Button>
         </span>
       </div>}
       {!reading && state.error && <div className="nd-error" role="alert"><span>{state.error}</span><Button onClick={() => state.pending ? client.flush().catch(() => {}) : client.refresh()}>重试</Button></div>}
       {!reading && state.conflicts.map(conflict => <Conflict key={conflict.field} conflict={conflict} client={client} />)}
-      <BaseCard {...shared} />
+      <BaseCard {...shared} tab={ui.baseTab} main={shown.main} uc={shown.uc} mainMasked={shown.mask?.main === true} ucMasked={shown.mask?.uc === true} />
       <section className="nd-characters" aria-label="角色" hidden={expanded}>
-        {shown.characters.map((character, index) => <Character key={character.id} {...shared} character={character} index={index} count={shown.characters.length} onDelete={removeCharacter} />)}
+        {shown.characters.map(({ id, name, prompt, uc, enabled, masked }, index) => <Character key={id} {...shared}
+          id={id} name={name} prompt={prompt} uc={uc} enabled={enabled} masked={masked === true}
+          collapsed={ui.collapsed[id] === true} tab={ui.tabs[id] === 'uc' ? 'uc' : 'prompt'}
+          index={index} count={shown.characters.length} onDelete={removeCharacter} />)}
         <div className="nd-notice-region" role="status">
           {!reading && removed && <div className="nd-notice"><span>{removed.character.name ? `已删除「${removed.character.name}」` : `已删除角色 ${removed.index + 1}`}</span><Button ref={undoRef} disabled={busy} onClick={restoreCharacter}>撤销</Button></div>}
         </div>
