@@ -124,7 +124,8 @@ function useCardCaret(field, value, readOnly) {
   }, [])
   const onDone = button => {
     returnFocus(button, editor.current)
-    setCaret(null)
+    // The user may have moved on to the other tab and selected text there while the command was pending.
+    setCaret(current => current?.field === field ? null : current)
   }
   const onBlur = event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setCaret(null)
@@ -246,8 +247,9 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   const [ui, setUi] = useState(() => readUi(sessionId))
   const [expanded, setExpanded] = useState(false)
   const [removed, setRemoved] = useState(null)
+  // `viewing` is the version asked for; `onScreen` is the one shown until that version has loaded. Null is the current draft.
   const [viewing, setViewing] = useState(null)
-  const shownRef = useRef(null)
+  const onScreen = useRef({ revision: null, draft: null })
   const undoRef = useRef(null)
   const history = useHistory(client, state.draft?.revision, visible)
   const removeCharacter = useCallback(async (id, index) => {
@@ -280,13 +282,16 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   if (!state.draft) return <div className="nai-desk nd-message" role="status">{state.error ?? '正在读取稿纸…'}{state.error && <Button variant="outline" onClick={() => client.refresh()}>重试</Button>}</div>
 
   const busy = state.commandPending
-  const reading = viewing !== null
-  const loaded = reading ? history.version(viewing) : state.draft
-  if (loaded) shownRef.current = loaded
-  const shown = loaded ?? shownRef.current ?? state.draft
-  const loading = reading && !loaded
+  const requested = viewing === null ? null : history.version(viewing)
+  if (viewing === null || requested) onScreen.current = { revision: viewing, draft: requested }
+  // Label, text and secrets change together, so a copy always matches the version named on screen.
+  const { revision: shownRevision } = onScreen.current
+  const reading = shownRevision !== null
+  const shown = reading ? onScreen.current.draft : state.draft
+  const loading = viewing !== shownRevision
   const go = index => { if (index >= liveIndex) setViewing(null); else if (index >= 0) setViewing(steps[index].revision) }
-  const step = steps[viewIndex]
+  const shownIndex = reading ? Math.max(0, steps.findIndex(item => item.revision === shownRevision)) : liveIndex
+  const step = steps[shownIndex]
   const [saveLabel, tone] = state.phase === 'conflict' ? ['保存冲突', 'warn'] : state.error ? ['无法同步', 'error'] : state.phase === 'saving' || state.pending ? ['保存中…', ''] : ['已保存', '']
   const atLimit = shown.characters.length >= 22
   const restoreCharacter = async event => {
@@ -303,24 +308,24 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
 
   return <div className={`nai-desk${expanded ? ' nd-expanded' : ''}`} onKeyDown={event => {
     if (event.key !== 'Escape') return
-    if (reading) { go(liveIndex); event.stopPropagation() } else if (expanded) { setExpanded(false); event.stopPropagation() }
+    if (viewing !== null) { go(liveIndex); event.stopPropagation() } else if (expanded) { setExpanded(false); event.stopPropagation() }
   }}>
     <header className="nd-header">
       <span className="nd-status" data-tone={tone || undefined} role="status">{saveLabel}</span>
       {liveIndex > 0 && <div className="nd-steps" role="group" aria-label="版本历史">
         <ToolButton label="上一个版本" disabled={viewIndex <= 0} onClick={() => go(viewIndex - 1)}><Icon kind="back" /></ToolButton>
-        <span className="nd-step-count" title={step ? describe(step) : '当前版本'}>{viewIndex + 1} / {liveIndex + 1}</span>
-        <ToolButton label="下一个版本" disabled={!reading} onClick={() => go(viewIndex + 1)}><Icon kind="forward" /></ToolButton>
+        <span className="nd-step-count" title={step ? describe(step) : '当前版本'}>{shownIndex + 1} / {liveIndex + 1}</span>
+        <ToolButton label="下一个版本" disabled={viewing === null} onClick={() => go(viewIndex + 1)}><Icon kind="forward" /></ToolButton>
       </div>}
       <ToolButton label={expanded ? '退出全栏编辑' : '全栏编辑'} onClick={() => setExpanded(value => !value)}><Icon kind={expanded ? 'shrink' : 'expand'} /></ToolButton>
     </header>
-    <div className="nd-visually-hidden" role="status">{reading ? `正在查看第 ${viewIndex + 1} 个版本，共 ${liveIndex + 1} 个` : ''}</div>
+    <div className="nd-visually-hidden" role="status">{reading ? `正在查看第 ${shownIndex + 1} 个版本，共 ${liveIndex + 1} 个` : ''}</div>
     <div className="nd-body" data-reading={reading || undefined} aria-busy={loading || undefined}>
       {reading && step && <div className="nd-history-bar">
         <span className="nd-history-meta"><strong>{who(step)}</strong>{step.at !== null && <span>{when(step.at)}</span>}{!step.restored && step.parts.length > 0 && <span>{step.parts.join('、')}</span>}</span>
         <span className="nd-history-actions">
           <Button variant="outline" onClick={() => go(liveIndex)}>返回当前版本</Button>
-          <Button variant="primary" disabled={busy || loading} onClick={() => client.command({ type: 'restore', revision: viewing }).then(() => setViewing(null), () => {})}>恢复此版本</Button>
+          <Button variant="primary" disabled={busy || loading} onClick={() => client.command({ type: 'restore', revision: shownRevision }).then(() => setViewing(null), () => {})}>恢复此版本</Button>
         </span>
       </div>}
       {!reading && state.error && <div className="nd-error" role="alert"><span>{state.error}</span><Button onClick={() => state.pending ? client.flush().catch(() => {}) : client.refresh()}>重试</Button></div>}

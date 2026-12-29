@@ -5,7 +5,9 @@
 - Cache each history step's byte length so saves can enforce the 4 MiB limit without copying or serializing the full history. The stored format and eviction rules stay the same.
 - Save drafts without waiting for earlier history writes. Each session writes its history in order and finishes pending writes before reading history, restoring a version or closing.
 - Keep caret updates within each card and skip rendering unchanged prompt editors. Hidden editors stay mounted to preserve the selection and undo history.
-- Include the modified fields in the chat card's accessible name, show keyboard focus on character names and menu items, and return focus after masking, unmasking or undoing a deletion.
+- Include the modified fields in the chat card's accessible name, and show keyboard focus on character names and menu items. When you use the keyboard, focus returns to the editor after masking or unmasking, and moves to the restored character's name after undoing a deletion.
+- Switch a version's label and text together, after the version has loaded. Copying while another version loads now always takes the version named at the top.
+- Keep a new selection made in the other prompt tab while masking or unmasking is still pending.
 
 ## 0.2.2 · 2026-11-19
 
