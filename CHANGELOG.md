@@ -10,6 +10,10 @@
 - Include the modified fields in the chat card's accessible name, and show keyboard focus on character names and menu items. When you use the keyboard, focus returns to the editor after masking or unmasking, and moves to the restored character's name after undoing a deletion.
 - Switch a version's label and text together, after the version has loaded. Copying while another version loads now always takes the version named at the top.
 - Keep a new selection made in the other prompt tab while masking or unmasking is still pending.
+- Mask exactly the words you select when a prompt contains Windows line endings. The selection used to be offset, so nearby characters were masked and part of the selected words stayed readable by the model.
+- Refuse to mask a selection when the model changed the same field while earlier edits were being saved. Masking used to put the older text back.
+- Keep keyboard focus on toggles, menu buttons, version buttons and the add-character button after you use them, and move it to the version buttons when you leave a history version. It used to return to the top of the page.
+- Stay on the version on screen when another version cannot be read, so you can try again. The panel used to stay dimmed.
 - Attach `SHA256SUMS.txt` to each release, next to the plugin archive.
 
 ## 0.2.2 · 2026-11-19
