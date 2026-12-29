@@ -31,7 +31,7 @@ export const PromptEditor = memo(function PromptEditor({ client, field, value, l
   const ranges = useMemo(() => tokenRanges(value), [value])
   const report = () => {
     const el = area.current
-    if (el && document.activeElement === el) onCaret?.({ field, start: el.selectionStart, end: el.selectionEnd })
+    if (el && document.activeElement === el) onCaret?.({ field, start: el.selectionStart, end: el.selectionEnd }, el)
   }
   const keepOutOfPlaceholders = () => {
     const el = area.current

@@ -67,19 +67,27 @@ function when(at) {
 const who = step => step.restored ? '恢复较早版本' : step.source === 'model' ? '模型修改' : step.source === 'user' ? '手动修改' : '较早的内容'
 const describe = step => [who(step), when(step.at), step.restored ? '' : step.parts.join('、')].filter(Boolean).join(' · ')
 
+// A command can disable or remove its button. Don't take focus back if the user moved on.
+function returnFocus(button, target) {
+  if (button && (document.activeElement === button || document.activeElement === document.body)) target?.focus()
+}
+
 /** Under the editor: mask the selected text, or show and reveal the placeholder at the caret. */
-function MaskHint({ target, field, client, busy, setCaret }) {
+function MaskHint({ target, field, client, busy, onDone }) {
   // A remote edit can replace the original text without changing the placeholder.
   const getSecret = () => target.kind === 'token' ? client.getSnapshot().draft?.secrets?.[target.token] : undefined
   const secret = useSyncExternalStore(client.subscribe, getSecret, getSecret)
   const keepFocus = event => event.preventDefault()
-  const run = operation => client.command(operation).then(() => setCaret(null)).catch(() => {})
+  const run = (event, operation) => {
+    const button = event.detail === 0 ? event.currentTarget : null
+    client.command(operation).then(() => onDone(button)).catch(() => {})
+  }
   if (target.kind === 'selection') {
-    const mask = () => {
+    const mask = event => {
       const draft = client.getSnapshot().draft
       const value = fieldValue(draft, field)
       const token = nextToken(draft)
-      run({ type: 'mask_span', field, text: value.slice(0, target.start) + token + value.slice(target.end), token, secret: target.text })
+      run(event, { type: 'mask_span', field, text: value.slice(0, target.start) + token + value.slice(target.end), token, secret: target.text })
     }
     return <div className="nd-hint">
       <span className="nd-hint-text">{target.blocked ? '所选内容已包含屏蔽部分' : `已选 ${target.text.length} 个字符`}</span>
@@ -88,7 +96,7 @@ function MaskHint({ target, field, client, busy, setCaret }) {
   }
   return <div className="nd-hint">
     <span className="nd-hint-text"><mark className="nd-token">{target.token}</mark>{secret === undefined ? '无法读取原文。删除此占位后重新输入。' : <span className="nd-hint-secret">{secret}</span>}</span>
-    {secret !== undefined && <Button variant="outline" onMouseDown={keepFocus} disabled={busy} onClick={() => run({ type: 'unmask', token: target.token })}>取消屏蔽</Button>}
+    {secret !== undefined && <Button variant="outline" onMouseDown={keepFocus} disabled={busy} onClick={event => run(event, { type: 'unmask', token: target.token })}>取消屏蔽</Button>}
   </div>
 }
 
@@ -107,20 +115,26 @@ function MaskToggle({ name, masked, readOnly, busy, onToggle }) {
 
 function useCardCaret(field, value, readOnly) {
   const [caret, setCaret] = useState(null)
+  const editor = useRef(null)
   useLayoutEffect(() => { setCaret(null) }, [field, readOnly])
   const target = useMemo(() => readOnly ? null : caretTarget(caret, field, value), [caret, field, value, readOnly])
-  const report = useCallback(next => {
+  const onCaret = useCallback((next, area) => {
+    editor.current = area
     setCaret(previous => previous?.field === next?.field && previous?.start === next?.start && previous?.end === next?.end ? previous : next)
   }, [])
+  const onDone = button => {
+    returnFocus(button, editor.current)
+    setCaret(null)
+  }
   const onBlur = event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setCaret(null)
   }
-  return { target, setCaret: report, onBlur }
+  return { target, onCaret, onDone, onBlur }
 }
 
 const BaseCard = memo(function BaseCard({ main, uc, mainMasked, ucMasked, tab, client, setUi, readOnly, historySecrets, busy }) {
   const tabsId = useId()
-  const { target, setCaret, onBlur } = useCardCaret(tab, tab === 'main' ? main : uc, readOnly)
+  const { target, onCaret, onDone, onBlur } = useCardCaret(tab, tab === 'main' ? main : uc, readOnly)
   const options = [
     { value: 'main', text: main, label: tabLabel('主提示词', mainMasked) },
     { value: 'uc', text: uc, label: tabLabel('UC', ucMasked), title: '负面提示词' },
@@ -134,25 +148,30 @@ const BaseCard = memo(function BaseCard({ main, uc, mainMasked, ucMasked, tab, c
         onToggle={() => client.command({ type: 'set_mask', field: tab, masked: !masked }).catch(() => {})} />
     </div>
     {options.map(option => <div className="nd-prompt-panel" key={option.value} role="tabpanel" id={`${tabsId}-${option.value}-panel`} aria-labelledby={`${tabsId}-${option.value}`} hidden={tab !== option.value}>
-      <PromptEditor client={client} field={option.value} value={option.text} label={option.value === 'main' ? '主提示词' : 'UC'} historySecrets={historySecrets} readOnly={readOnly} onCaret={setCaret} />
+      <PromptEditor client={client} field={option.value} value={option.text} label={option.value === 'main' ? '主提示词' : 'UC'} historySecrets={historySecrets} readOnly={readOnly} onCaret={onCaret} />
     </div>)}
-    {target && <MaskHint target={target} field={tab} client={client} busy={busy} setCaret={setCaret} />}
+    {target && <MaskHint target={target} field={tab} client={client} busy={busy} onDone={onDone} />}
   </section>
 })
 
 const Character = memo(function Character({ id, name, prompt, uc, enabled, masked, index, count, client, tab, collapsed, setUi, busy, readOnly, historySecrets, onDelete }) {
   const tabsId = useId()
   const field = `character:${id}:${tab}`
-  const { target, setCaret, onBlur } = useCardCaret(collapsed ? null : field, tab === 'prompt' ? prompt : uc, readOnly)
+  const { target, onCaret, onDone, onBlur } = useCardCaret(collapsed ? null : field, tab === 'prompt' ? prompt : uc, readOnly)
   const run = operation => client.command(operation).catch(() => {})
   const n = index + 1
   const options = [{ value: 'prompt', text: prompt, label: '提示词' }, { value: 'uc', text: uc, label: 'UC', title: '角色的负面提示词' }]
   return <section className={`nd-card nd-character${enabled ? '' : ' nd-disabled'}`} onBlur={onBlur}>
     <div className="nd-card-head">
       <span className="nd-gender"><Icon kind={genderOf(prompt)} /></span>
-      <input aria-label={`角色 ${n} 名称`} className="nd-name" value={name} maxLength={128} placeholder={`角色 ${n}`} readOnly={readOnly}
+      {/* Text inputs can match :focus-visible even when clicked. */}
+      <input aria-label={`角色 ${n} 名称`} className="nd-name" data-character-id={id} value={name} maxLength={128} placeholder={`角色 ${n}`} readOnly={readOnly}
+        onPointerDown={event => { event.currentTarget.dataset.pointerFocus = '' }}
         onChange={event => client.edit(`character:${id}:name`, event.currentTarget.value)}
-        onBlur={() => { if (!readOnly) client.flush().catch(() => {}) }} />
+        onBlur={event => {
+          delete event.currentTarget.dataset.pointerFocus
+          if (!readOnly) client.flush().catch(() => {})
+        }} />
       <div className="nd-actions">
         <MaskToggle name={`角色 ${n}`} masked={masked} readOnly={readOnly} busy={busy}
           onToggle={() => run({ type: 'set_character', id, patch: { masked: !masked } })} />
@@ -172,9 +191,9 @@ const Character = memo(function Character({ id, name, prompt, uc, enabled, maske
       <PromptTabs id={tabsId} value={tab} options={options} label={`角色 ${n} 的提示词与 UC`}
         onChange={value => setUi(previous => ({ ...previous, tabs: { ...previous.tabs, [id]: value } }))} />
       {options.map(option => <div key={option.value} className="nd-prompt-panel" role="tabpanel" id={`${tabsId}-${option.value}-panel`} aria-labelledby={`${tabsId}-${option.value}`} hidden={tab !== option.value}>
-        <PromptEditor client={client} field={`character:${id}:${option.value}`} value={option.text} label={`角色 ${n} ${option.value === 'prompt' ? '提示词' : 'UC'}`} historySecrets={historySecrets} readOnly={readOnly} onCaret={setCaret} />
+        <PromptEditor client={client} field={`character:${id}:${option.value}`} value={option.text} label={`角色 ${n} ${option.value === 'prompt' ? '提示词' : 'UC'}`} historySecrets={historySecrets} readOnly={readOnly} onCaret={onCaret} />
       </div>)}
-      {target && <MaskHint target={target} field={field} client={client} busy={busy} setCaret={setCaret} />}
+      {target && <MaskHint target={target} field={field} client={client} busy={busy} onDone={onDone} />}
     </div>
   </section>
 })
@@ -270,9 +289,15 @@ function SessionPanel({ sessionId, sessionList, getClient, acquireClient, useTab
   const step = steps[viewIndex]
   const [saveLabel, tone] = state.phase === 'conflict' ? ['保存冲突', 'warn'] : state.error ? ['无法同步', 'error'] : state.phase === 'saving' || state.pending ? ['保存中…', ''] : ['已保存', '']
   const atLimit = shown.characters.length >= 22
-  const restoreCharacter = async () => {
+  const restoreCharacter = async event => {
     if (!removed) return
-    try { await client.command({ type: 'add_character', character: removed.character, index: Math.min(removed.index, client.getSnapshot().draft.characters.length) }); setRemoved(null) } catch {}
+    const button = event.detail === 0 ? event.currentTarget : null
+    const list = button?.closest('.nd-characters')
+    try {
+      await client.command({ type: 'add_character', character: removed.character, index: Math.min(removed.index, client.getSnapshot().draft.characters.length) })
+      setRemoved(null)
+      if (list) requestAnimationFrame(() => returnFocus(button, list.querySelector(`.nd-name[data-character-id="${removed.character.id}"]`)))
+    } catch {}
   }
   const shared = { client, setUi, busy, readOnly: reading, historySecrets: reading ? shown.secrets : undefined }
 
