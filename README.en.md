@@ -8,7 +8,7 @@ Current version: **0.3.0**. The package name is `@miint-sunny/dsh-nai-desk`; 0.2
 
 ## Requirements
 
-- DSH App: `>=0.3.0-rc.1 <0.5.0-0`, matching `engines.dsh` in `package.json`. On DSH 0.2, use [NAI Desk 0.2.2](https://github.com/Miint-Sunny/dsh-nai-desk/releases/tag/v0.2.2).
+- DSH App: `>=0.3.0-rc.1 <0.5.0-0`, matching `engines.dsh` in `package.json`. For DSH 0.2.1-rc.5 up to, but not including, 0.3.0, use [NAI Desk 0.2.2](https://github.com/Miint-Sunny/dsh-nai-desk/releases/tag/v0.2.2).
 - macOS only. Windows is not supported yet.
 - Model-assisted writing requires a model configured in DSH. Manual draft editing does not send model requests.
 
@@ -18,7 +18,7 @@ Current version: **0.3.0**. The package name is `@miint-sunny/dsh-nai-desk`; 0.2
 - Follow dsh's theme, fonts and default control patterns in light and dark mode; see [editor styling (Chinese)](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/ui.md).
 - Manage characters: prompt, character UC, name, enabled state, and folding. Move up, move down, and delete sit in the “⋯” menu of each character header; a deletion can be undone.
 - Hide text from the model: mask a selected span, or use the eye button in a card header to mask a whole field or character. A closed eye means the model cannot read it, and a masked field shows the same mark on its tab. The model sees only placeholders such as `⟪屏蔽N⟫`, knows something is there, and cannot read or overwrite it; manual copying yields the original text.
-- Version history: each model write and manual edit becomes a version you can browse from the panel header and restore with “恢复此版本” (Restore this version).
+- Version history: model writes and manual edits are kept as versions you can browse from the panel header and restore with “恢复此版本” (Restore this version). Manual edits less than 90 seconds apart, or model writes less than 45 seconds apart, share one version.
 - Submit manual edits automatically and receive committed updates when connected. Models update drafts through the `desk_*` tools. The first model write in a session pushes the right sidebar open on the draft; each later turn that wrote the draft ends with a card that reopens it.
 - Persist drafts by session and load them after restart. Existing chat history is not automatically converted into a draft.
 - Use the bundled nai5-prompting skills. The current snapshot is v1.2.9 with 11 skills; provenance and checksums are recorded in [VENDOR.md](VENDOR.md) and [vendor.json](vendor.json).
@@ -99,7 +99,7 @@ The editor saves drafts automatically; file tools write workspace files when req
 
 - Within one host instance, writes are serialized per session and checked against `revision`. The client replays an update only when its target field has not changed remotely. Same-field conflicts require a version choice.
 - A write is acknowledged after host storage reports success. Uncommitted edits exist in client memory and are not guaranteed to survive refresh or forced termination.
-- There is no cross-process lock or notification mechanism, or automatic draft inheritance when a session is forked. Draft history keeps up to 60 steps. Multiple host processes must not write the same draft storage concurrently.
+- There is no cross-process lock or notification mechanism, or automatic draft inheritance when a session is forked. Version history keeps up to 60 versions and 4 MiB in total; older versions are removed first. Multiple host processes must not write the same draft storage concurrently.
 - Preset isolation controls tool and skill visibility; it is not a process or permission sandbox. dsh remains responsible for file access, tool authorization, and network policy.
 
 See the [API reference (Chinese)](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/docs/api.md) for data structures, length units, error responses, and retry rules.

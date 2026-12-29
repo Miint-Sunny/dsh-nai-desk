@@ -29,4 +29,4 @@ dsh plugin --profile desktop add "/absolute/path/miint-sunny-dsh-nai-desk-0.3.0.
 
 ## 旧包迁移
 
-升级前备份目标 profile。0.2.1 及更早使用旧包名 `dsh-nai5-prompting`；卸载旧包后，再安装新版。自定义行的迁移见[旧版本升级](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/README.md#从旧版本升级)。
+升级前备份目标 profile。GitHub 上发布的 0.2.1 及更早版本使用旧包名 `dsh-nai5-prompting`；卸载旧包后，再安装新版。自定义行的迁移见[旧版本升级](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/README.md#从旧版本升级)。

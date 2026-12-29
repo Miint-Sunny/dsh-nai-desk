@@ -29,4 +29,4 @@ Open the plugin details on the Plugins page and select **Uninstall**. You can al
 
 ## Migrate from the old package name
 
-Back up the target profile before upgrading. Versions up to 0.2.1 used `dsh-nai5-prompting`. Remove that package before installing the new one. See [upgrading an older release](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/README.en.md#upgrading-from-an-older-version) for custom row settings.
+Back up the target profile before upgrading. GitHub releases up to 0.2.1 used the package name `dsh-nai5-prompting`. Remove that package before installing the new one. See [upgrading an older release](https://github.com/Miint-Sunny/dsh-nai-desk/blob/main/README.en.md#upgrading-from-an-older-version) for custom row settings.

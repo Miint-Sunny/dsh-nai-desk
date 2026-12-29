@@ -2,7 +2,7 @@
 
 ## 0.3.0 · 2026-12-30
 
-- **Requires DSH 0.3.0-rc.1 or newer, below 0.5.0.** DSH 0.3.0 removed the interface this plugin used to list global tools, so the 「NAI5 提示词」 preset did not load on DSH 0.3 or 0.4. It now uses the interface both versions provide. On DSH 0.2, keep NAI Desk 0.2.2.
+- **Requires DSH 0.3.0-rc.1 or newer, below 0.5.0.** DSH 0.3.0 removed the interface this plugin used to list global tools, so the 「NAI5 提示词」 preset did not load on DSH 0.3 or 0.4. It now uses the interface both versions provide. For DSH 0.2.1-rc.5 up to, but not including, 0.3.0, keep NAI Desk 0.2.2.
 - Keep `apply_patch` out of the preset. DSH 0.3 and later add it wherever a preset mounts `edit`; the model still gets only `read`, `read_image`, `write` and `edit` for files.
 - Cache each history step's byte length so saves can enforce the 4 MiB limit without copying or serializing the full history. The stored format and eviction rules stay the same.
 - Save drafts without waiting for earlier history writes. Each session writes its history in order and finishes pending writes before reading history, restoring a version or closing.
@@ -11,9 +11,10 @@
 - Switch a version's label and text together, after the version has loaded. Copying while another version loads now always takes the version named at the top.
 - Keep a new selection made in the other prompt tab while masking or unmasking is still pending.
 - Mask exactly the words you select when a prompt contains Windows line endings. The selection used to be offset, so nearby characters were masked and part of the selected words stayed readable by the model.
-- Refuse to mask a selection when the model changed the same field while earlier edits were being saved. Masking used to put the older text back.
-- Keep keyboard focus on toggles, menu buttons, version buttons and the add-character button after you use them, and move it to the version buttons when you leave a history version. It used to return to the top of the page.
-- Stay on the version on screen when another version cannot be read, so you can try again. The panel used to stay dimmed.
+- Mask or unmask only the text you acted on. If the model or another window changes it first, the selection ends or the action is refused with a message. It used to mask or reveal whatever took its place.
+- Undo a character deletion with the text the character had when it was deleted, including changes saved a moment earlier. Restoring a version now ends the undo, which could bring the character back without its masked text.
+- Keep keyboard focus on toggles, menu buttons, version buttons and the add-character button after you use them. When leaving a history version removes the button you used, focus moves to the version buttons. It used to return to the top of the page.
+- Show a message and stay on the version on screen when another version cannot be read, and read the version list again when that fails. The panel used to stay dimmed or lose its version buttons.
 - Attach `SHA256SUMS.txt` to each release, next to the plugin archive.
 
 ## 0.2.2 · 2026-11-19
