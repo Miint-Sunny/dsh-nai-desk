@@ -83,6 +83,7 @@
               readImage: true
               write: true
               edit: true
+              applyPatch: false
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-web

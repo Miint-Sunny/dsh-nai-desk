@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { apply, Config, hideGlobalSkills, hideGlobalTools, SHADOW_PROVIDER, SHADOW_RANK, shadowCandidates } from '../src/isolation.js'
 
 /** Stand-in context: global tool names, recorded restrictions, listeners and warnings. */
-function fakeContext({ globalTools = [], globalSkills = [], restrictFails = 0 } = {}) {
+function fakeContext({ globalTools = [], globalSkills = [], restrictFails = 0, readFails = 0 } = {}) {
   const state = {
     globalTools: [...globalTools],
     globalSkills: [...globalSkills],
@@ -15,10 +15,17 @@ function fakeContext({ globalTools = [], globalSkills = [], restrictFails = 0 } 
     skillListCalls: [],
     warnings: [],
     restrictFails,
+    readFails,
   }
   const ctx = {
     tools: {
-      schemas: () => state.globalTools.map(name => ({ name, description: '', parameters: {} })),
+      getAll: () => {
+        if (state.readFails > 0) {
+          state.readFails -= 1
+          throw new Error('no root tool registry is available')
+        }
+        return state.globalTools.map(name => ({ name, description: '', parameters: {} }))
+      },
       restrict: (filter) => {
         if (state.restrictFails > 0) {
           state.restrictFails -= 1
@@ -114,6 +121,19 @@ test('a failed restriction is logged and retried on the next step', async () => 
   assert.equal(state.warnings.length, 1)
   await preStep(state)
   assert.deepEqual(state.restrictions, [{ deny: ['load_workspace_dependencies'] }])
+})
+
+test('a registry that cannot be read yet does not stop the preset and is read again on the next change', async () => {
+  const { ctx, state } = fakeContext({ globalTools: ['working_directory'], readFails: 1 })
+  hideGlobalTools(ctx, new Set())
+  assert.deepEqual(state.restrictions, [])
+  assert.equal(state.warnings.length, 1)
+  await toolsChange(state)
+  assert.deepEqual(state.restrictions, [{ deny: ['working_directory'] }])
+  // A read that fails inside the queued microtask must not reach the host as an unhandled error.
+  state.readFails = 1
+  await toolsChange(state)
+  assert.equal(state.warnings.length, 2)
 })
 
 test('no restriction is created while there is nothing to hide', async () => {

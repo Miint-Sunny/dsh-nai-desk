@@ -45,7 +45,7 @@ function walk(entries, visit) {
 test('package.json declares the bundle, its engine range and the export the skill path needs', () => {
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
   assert.ok(existsSync(join(ROOT, pkg.dsh.bundle.patch)))
-  assert.match(pkg.engines.dsh, /^>=0\.2\.1-rc\.5 /)
+  assert.equal(pkg.engines.dsh, '>=0.3.0-rc.1 <0.5.0-0')
   assert.equal(pkg.exports['./package.json'], './package.json')
   for (const entry of ['lib', 'skills', 'cordis.patch.yml', 'vendor.json']) assert.ok(pkg.files.includes(entry), entry)
 })
@@ -126,7 +126,8 @@ test('the skill provider reads only the vendored skills directory', () => {
 test('the preset mounts the skill tool, file tools, web tools and compaction', () => {
   assert.ok(row('tool-skill'))
   assert.ok(row('tool-ask-user'))
-  assert.deepEqual(row('tool-fs').config, { read: true, readImage: true, write: true, edit: true })
+  // DSH 0.3 and later mount apply_patch together with edit unless the row turns it off.
+  assert.deepEqual(row('tool-fs').config, { read: true, readImage: true, write: true, edit: true, applyPatch: false })
   assert.equal(row('tool-web').config.search, true)
   assert.equal(row('tool-web').config.fetch, true)
   const compaction = row('compaction')

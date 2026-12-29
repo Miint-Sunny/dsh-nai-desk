@@ -9,7 +9,7 @@
  *   preset layer. A restriction can only name tools that exist when it is
  *   created, and MCP servers register theirs after startup, so the deny list is
  *   extended on every `tools/change` notice, before a later model step resolves
- *   its tool list (dsh 0.2.1 fixes a step's tools before `agent/pre-step`), and
+ *   its tool list (dsh fixes a step's tools before `agent/pre-step`), and
  *   again in `agent/pre-step` for a change that lands in between. Tools mounted
  *   by the preset's own rows are not global and stay visible.
  * - Global skills (for example Desktop's Office skills) are shadowed in the
@@ -68,8 +68,8 @@ export function apply(ctx, config) {
  */
 export function pendingDenials(ctx, keep, denied) {
   const names = []
-  for (const schema of ctx.tools.schemas()) {
-    const toolName = schema.name
+  for (const tool of ctx.tools.getAll()) {
+    const toolName = tool.name
     if (toolName === RUN_CODE || keep.has(toolName) || denied.has(toolName)) continue
     names.push(toolName)
   }
@@ -89,14 +89,15 @@ export function hideGlobalTools(ctx, keep) {
   ctx.effect(() => () => { live = false })
   const sync = () => {
     if (!live) return
-    const names = pendingDenials(ctx, keep, denied)
-    if (names.length === 0) return
     try {
+      const names = pendingDenials(ctx, keep, denied)
+      if (names.length === 0) return
       ctx.tools.restrict({ deny: names })
       for (const toolName of names) denied.add(toolName)
     } catch (error) {
-      // A tool can unregister between the read and the restriction; the next change or step retries.
-      ctx.logger.warn(`@miint-sunny/dsh-nai-desk: could not hide global tools ${names.join(', ')}: ${error instanceof Error ? error.message : String(error)}`)
+      // DSH cannot list its tools while no root registry is selected or two plugins offer one
+      // name. Selecting a root and changing a tool both emit `tools/change`, which retries.
+      ctx.logger.warn(`@miint-sunny/dsh-nai-desk: could not hide global tools: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
   sync()
