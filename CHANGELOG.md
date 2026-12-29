@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Cache each history step's byte length so saves can enforce the 4 MiB limit without copying or serializing the full history. The stored format and eviction rules stay the same.
+- Save drafts without waiting for earlier history writes. Each session writes its history in order and finishes pending writes before reading history, restoring a version or closing.
 
 ## 0.2.2 · 2026-11-19
 
